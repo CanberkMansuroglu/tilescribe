@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Sanal ortam
+.venv/
+venv/
+
+# Üretilmiş analiz çıktıları ve Faz 3 artıkları
+assets/output/
+*.tmp
+
+# Kaynak asset'ler (telif riski — repoya konmaz)
+assets/input/
+
+# OS / editör
+.DS_Store
+.vscode/
+.idea/

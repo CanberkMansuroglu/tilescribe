@@ -29,6 +29,7 @@ class SheetType(str, Enum):
 
     TILESET = "tileset"
     ANIMATION = "animation"
+    SINGLE = "tek_sprite"
     UNCERTAIN = "belirsiz_tip"
 
 
@@ -471,10 +472,19 @@ def classify_block(
     block_index: int = 0,
     bg_color=AUTO_DETECT,
     position_hint: str | None = None,
+    force_type: SheetType | None = None,
 ) -> BlockClassification:
-    """Tek bir bloğu sınıflandır ve tile isimlerini üret."""
+    """Tek bir bloğu sınıflandır ve tile isimlerini üret.
+
+    force_type verilirse tip tespiti atlanır ve verilen tip kullanılır. Sabit
+    hücreli frame-grid yolunda (gutter'la ayrılmış bağımsız kareler) tipin
+    ANIMATION olduğu kesindir; her dolu hücre bir frame olarak isimlendirilir.
+    """
     base_name = derive_base_name(source_path, block_index, position_hint)
-    sheet_type, type_conf = detect_sheet_type(grid, tiles, source_path.stem, bg_color)
+    if force_type is not None:
+        sheet_type, type_conf = force_type, grid.confidence
+    else:
+        sheet_type, type_conf = detect_sheet_type(grid, tiles, source_path.stem, bg_color)
 
     if sheet_type == SheetType.ANIMATION:
         labels = name_animation_tiles(base_name, tiles, grid.confidence, bg_color)

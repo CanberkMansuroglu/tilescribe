@@ -1,8 +1,8 @@
 # tilescribe
 
-Unity projelerinde kullanılan **sprite sheet** ve **tileset** görsellerini analiz
-edip içindeki her sprite'ı otomatik olarak tespit eden, dilimleyen ve anlamlı
-isimlerle yeniden adlandıran bir Python CLI aracı.
+Unity (ve genel oyun) projelerinde kullanılan **sprite sheet**, **tileset** ve
+**animasyon** görsellerini analiz edip içindeki her sprite'ı otomatik tespit
+eden, dilimleyen ve anlamlı isimlerle yeniden adlandıran bir Python CLI aracı.
 
 Binlerce tile'ı elle ayırıp isimlendirmek saatler alır. Bu işin büyük kısmı
 aslında **deterministik** bir problemdir — yani AI'ya hiç gerek kalmadan kural
@@ -16,29 +16,153 @@ yöntem, sonra pahalı ve belirsiz yöntem" mantığıyla çalışır.
 
 ---
 
-## Ne yapar?
+## Temel felsefe
 
-Bir sprite sheet verildiğinde sırayla şunları yapar:
+Aracın tüm dilimleme mantığı tek bir ilkeye dayanır:
 
-1. **Metadata kontrolü** — Görselin yanında bir `.json` (Aseprite/TexturePacker),
-   `.xml`/`.tpsheet` veya Unity `.meta` dosyası varsa, koordinatları doğrudan
-   oradan okur (en yüksek güven).
-2. **Bağımsız blok ayırma** — Aynı PNG içindeki bağımsız görsel grupları
-   (örn. yeşil tileset + sarı tileset + tekil objeler) birbirinden ayırır.
-   Arka plan hem tam şeffaflık hem de düz opak renk (ör. siyah zemin) olabilir.
-3. **Grid tespiti** — Her blok için doğru tile boyutunu (8–64 px) kanıta dayalı
-   tespit eder: gutter/padding kanıtı + komşu hücre renk kopukluğu. Pixel-art'ta
-   1 piksel kayma tüm grid'i bozacağı için bu adım hassastır.
-4. **Sınıflandırma** — Her bloğun tileset mi yoksa animasyon şeridi mi olduğuna
-   karar verir (ikisi tamamen farklı isimlendirilir).
+> **Bir görseli yalnızca "gerçek bir grid/frame düzeni" olduğuna dair POZİTİF
+> kanıt varsa dilimle. Kanıt yoksa parçalama — içeriği tek bir sprite olarak
+> çıkar.**
+
+Bunun nedeni pratik: aşırı-dilimleme (over-segmentation) anlamsız minik "çöp
+tile"lar üretir ve bunu geri toplamak zordur; az-dilimleme ise en fazla bütün
+bir sprite üretir — ki bu zararsız ve kurtarılabilirdir. Gerçek dünyada
+kenar-kenara bir terrain tileset'i ile tek bir sprite'ı **sadece piksellerden**
+ayırt etmek çoğu zaman belirsizdir; bu yüzden şüphede kalınan her durumda
+güvenli taraf "tek sprite"tır (bkz. [Güvenilirlik kapısı](#4-güvenilirlik-kapısı--tek-sprite-koruması)).
+
+---
+
+## Ne yapar? (pipeline sırası)
+
+Bir sprite sheet verildiğinde, ilk başarılı olan yol kazanacak şekilde sırayla
+şunları dener:
+
+1. **Metadata kontrolü** — Yanında `.json` (Aseprite/TexturePacker),
+   `.xml`/`.tpsheet` veya Unity `.meta` varsa koordinatları doğrudan oradan
+   okur (en yüksek güven, 1.0). Metadata varsa alttaki tüm sezgisel adımlar
+   atlanır.
+2. **Sabit hücreli frame-grid tespiti** (`detect_frame_grid`) — Şeffaf gutter'la
+   ayrılmış, sabit boyutlu hücrelerde ortalanmış karelerden oluşan animasyon/
+   obje sheet'lerini tüm-görsel olarak yakalar (ör. 6×8 @192px karakter,
+   8×2 @128px koyun). Bu adım pixel-art olmayan büyük kareleri de çözer.
+3. **Kör analiz (blind) modu** — Metadata ve frame-grid yoksa:
+   - **Bağımsız blok ayırma** (connected component) → aynı PNG'deki ayrı görsel
+     grupları birbirinden ayrılır.
+   - **Grid tespiti** (`detect_grid`) → her blok için kanıta dayalı, ölçekten
+     bağımsız tile boyutu.
+   - **Güvenilirlik kapısı** → grid kanıtı zayıfsa blok tek sprite olarak
+     çıkarılır (dilimlenmez).
+4. **Sınıflandırma** — Blok `animation` / `tileset` / `tek_sprite` / `belirsiz`
+   olarak etiketlenir; her tip farklı isimlendirilir.
 5. **İsimlendirme**
-   - **Tileset** → bilinen kalıp kütüphanesiyle eşleşirse semantik isim
-     (`grass_top_left_corner.png`, `grass_center_fill.png` ...).
-   - **Animasyon** → sıralı isim (`run_0.png`, `run_1.png` ...).
-   - Eşleşme yoksa → dürüstçe "bilmiyorum" olarak işaretlenir ve Faz 3 kuyruğuna
-     eklenir (nötr koordinat ismiyle: `sheet_r2_c3.png`).
-6. **Rapor** — Her tile için güven skoru (0–1) ile birlikte `rapor.json` ve
-   insan-okunur `rapor.md` üretir.
+   - **Animasyon** → sıralı frame: `Warrior_Blue_0.png`, `Warrior_Blue_1.png` …
+     (boş hücreler `..._empty_r{r}_c{c}.png`).
+   - **Tileset** → bilinen kalıpla eşleşirse semantik: `grass_top_left_corner.png`,
+     `grass_center_fill.png` … eşleşmezse nötr `..._r{r}_c{c}.png`.
+   - **Tek sprite** → içeriğe kırpılmış tek dosya: `House_Blue.png`.
+   - Belirsizse → dürüstçe işaretlenir ve Faz 3 kuyruğuna eklenir.
+6. **Rapor** — Her tile için güven skoru (0–1) ile birlikte kök `rapor.json` ve
+   insan-okunur `rapor.md`.
+
+---
+
+## Algoritmalar ve yöntemler
+
+Bu bölüm dilimleme kararlarının nasıl verildiğini ayrıntılandırır. Tüm boşluk
+tanımı (`content_mask`) ortaktır: bir piksel ya **tam şeffaf** (alpha=0) ya da
+**baskın düz arka plan rengine yakın** (ör. siyah/lacivert tilemap zemini) ise
+"boşluk" sayılır. Arka plan rengi sheet kenarlarından tespit edilir ve tüm alt
+adımlara aynı renk geçirilir (tek renk bir hücrede otomatik tespit yanıltıcıdır).
+
+### 1. Metadata okuma (`metadata_reader.py`)
+
+Aseprite/TexturePacker JSON, generic XML/tpsheet ve Unity `.meta` sprite
+dilimlerini okur. Frame koordinatları birebir kullanılır — en güvenilir yol.
+
+### 2. Sabit hücreli frame-grid tespiti (`detect_frame_grid`)
+
+Animasyon/obje paketlerinde her kare, şeffaf boşlukla (gutter) çevrili sabit
+boyutlu bir hücrenin içinde durur. Klasik grid tespiti bunu iki nedenle
+kaçırıyordu: (a) yalnızca küçük (≤64px) tile boyutlarını deniyordu, (b) kareler
+arası şeffaf bant, görseli connected-component ile parçalamaya düşürüp her
+silueti ayrı bir bloğa bölüyordu. Bu dedektör bunun yerine:
+
+1. **Eksen adayları** (`_axis_candidates`): Her eksende, iç sınırların çoğu
+   (≥%90) şeffaf gutter'a oturan bölenleri bulur (inceden kabaya). Böylece hücre
+   adımı (pitch) doğrudan içerik projeksiyonundaki düzenli boşluklardan çıkar —
+   **ölçek bağımsız** (128, 192, 256px farketmez).
+2. **Containment doğrulaması** (`_frame_containment_ratio`): Her içerik
+   bileşeninin (CC) bounding box'ı tek bir hücre içinde kalıyorsa "gerçek frame
+   grid" sayılır (alan-ağırlıklı oran ≥ 0.9). Kenar-kenara terrain'de büyük
+   bağlı bölgeler hücre sınırlarını aştığı için bu oran düşer → dedektör devre
+   dışı kalır (güvenli).
+3. **Doluluk guard'ı** (`_occupied_cell_count`): Gerçek bir grid'in en az **2
+   dolu hücresi** olmalı ve hücrelerin **çoğu dolu** olmalı. Bu, "tek bir obje
+   büyük/uzun bir tuvalde yüzünce sahte grid" hatasını (tek ikon → 1×4, tek bina
+   → 1×2) engeller.
+
+Bulunursa tüm görsel tek blok olarak, her dolu hücre bir animasyon frame'i
+olacak şekilde kesilir.
+
+### 3. Ölçekten bağımsız grid tespiti (`detect_grid`)
+
+Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bulur.
+
+- **Aday boyutlar** (`_candidate_cell_sizes`): Sabit `STANDARD_TILE_SIZES`
+  (8,12,16,24,32,48,64) **artık tek kaynak değil**. Buna ek olarak görselin
+  genişlik/yüksekliğini 2..64 hücreye tam bölen boyutlar da aday olur → yüksek
+  çözünürlüklü (128/192/256px) tile'lar da denenir.
+- **Kanıt skorlaması**: Her aday `(tile_size, padding)` için:
+  - *padding kanıtı* — tile'lar arası boşlukların periyodik tam-şeffaf olması,
+  - *iç gutter kanıtı* (`_interior_gap_evidence`) — iç sınırların boş satır/
+    sütuna oturması,
+  - *kenar kopukluğu* (`_boundary_edge_evidence`) — komşu hücreler arası renk
+    sıçraması,
+  - **gradyan-enerji oranı** (`_grid_energy_ratio`) — renk sıçramalarının
+    (gradyan enerjisinin) tam hücre sınırlarında toplanma oranı. Doğru pitch'te
+    enerji sınırlara denk gelir → yüksek; yanlış pitch'te hücre içine düşer →
+    düşük. Zayıf renk farklarında bile (kenar kanıtı yetersizken) **doğru boyutu
+    seçtirir** ve eşitlikte "büyük tile'ı seç" hatasını giderir.
+
+### 4. Güvenilirlik kapısı — tek sprite koruması
+
+Grid tespiti bir boyut bulsa bile, bunun **gerçek bir grid** olduğuna dair
+güvenilir kanıt aranır (`grid_reliability` = max(gutter kanıtı, gradyan-enerji
+oranı)). Aşağıdaki durumların herhangi biri varsa blok **dilimlenmez**, içeriğe
+kırpılmış tek sprite olarak kaydedilir:
+
+- grid belirsiz (net bölünme yok),
+- tek hücre (zaten bölünme yok),
+- grid'in **2'den az dolu hücresi** var (`grid_occupied_count`),
+- güvenilirlik eşiğin altında (`< 0.8`).
+
+Eşik, gerçek veriyle kalibre edildi: ölçümlerde gerçek tek sprite'lar (bina,
+ikon, buton, dekor) ≤ 0.71, parça-sabit gerçek grid'ler ~1.0 puan aldı; 0.8
+ikisini net ayırır. **Bilinçli davranış:** gutter'sız (kenar-kenara) terrain
+tileset'leri de bu kapıdan tek sprite olarak geçer — çünkü metadata/isim ipucu
+olmadan tile boyutları güvenilir biçimde çıkarılamaz; çöp üretmek yerine sprite
+bütün bırakılır.
+
+### 5. Sınıflandırma (`classifier.py`)
+
+Grid şekli, dosya adı ipuçları, siluet-merkezi tutarlılığı ve komşu hücre
+bağlanırlığı sinyalleriyle blok tipini belirler:
+
+- **Animasyon** — az satır/çok sütun düzeni, tutarlı siluet merkezleri, bağımsız
+  (birbirine değmeyen) hücreler. Frame-grid yolunda tip zaten kesin (ANIMATION).
+- **Tileset** — kare-benzeri grid, hücreler kenarlarda birbirine bağlı
+  (autotile/blob). Boyut bilinen bir kalıba uysa **ve** hücreler görsel olarak
+  bağlıysa kalıp uygulanır; sadece boyut uyuyor diye zorlanmaz.
+- **Tek sprite / belirsiz** — yukarıdakiler yoksa.
+
+### 6. İsimlendirme ve kalıp kütüphanesi (`pattern_library.py`)
+
+Bilinen tileset kalıpları boyut + hücre pozisyonuna göre semantik etiket verir:
+
+- **9-tile** (3×3): 4 köşe + 4 kenar + 1 orta
+- **16-tile** Wang/blob (4×4): 4-bit kenar maskesi adlandırması
+- **47-tile** blob (7×7, RPG Maker tarzı)
 
 ---
 
@@ -93,25 +217,23 @@ assets/output/
     rapor.json
     rapor.md
     Resources/
-      Trees/
-        Tree/
+      Sheep/
+        HappySheep_All/
           tiles/
-            Tree_....png
+            HappySheep_All_0.png       # animasyon frame'leri
+            ...
+    Factions/Knights/Buildings/House/
+      House_Blue/
+        tiles/
+          House_Blue.png               # tek sprite (dilimlenmedi)
 ```
 
 ### Sonuçların üzerine yazılmaz (izlenebilirlik)
 
 Her koşu tarih-saat ekiyle ayrı bir klasöre yazılır; önceki sonuçların
-**üzerine yazılmaz**:
-
-```
-assets/output/
-  Tilemap_Flat_20260705_043920/      # ilk koşu
-  Tilemap_Flat_20260705_052310/      # ikinci koşu
-```
-
-Böylece "nereden nereye geldik" karşılaştırmasını kolayca yapabilirsiniz. Her
-raporda `source_file` (girdi) ve `output_dir` (çıktı) alanları da bulunur.
+**üzerine yazılmaz**. Böylece "nereden nereye geldik" karşılaştırmasını kolayca
+yapabilirsiniz. Her raporda `source_file` (girdi) ve `output_dir` (çıktı)
+alanları da bulunur.
 
 ---
 
@@ -120,6 +242,8 @@ raporda `source_file` (girdi) ve `output_dir` (çıktı) alanları da bulunur.
 | Durum | Güven | Anlamı |
 |-------|-------|--------|
 | Metadata'dan geldi | 1.0 | Kesin koordinat |
+| Frame-grid animasyon frame'i | ~0.9 | Sabit hücreli, containment doğrulandı |
+| Tek sprite (dilimlenmedi) | 0.9 | Güvenilir grid kanıtı yok, bütün çıkarıldı |
 | Bilinen kalıba tam eşleşti | 0.9 | `top_left_corner` gibi semantik isim |
 | Grid bulundu, kalıp bilinmiyor | ~0.5 | `bilinmeyen_kalip`, Faz 3'e devredildi |
 | Grid/tip belirsiz | ~0.2 | `belirsiz`, Faz 3'e devredildi |
@@ -130,10 +254,10 @@ raporda `source_file` (girdi) ve `output_dir` (çıktı) alanları da bulunur.
 
 ```
 tilescribe/
-├── analyze.py           # CLI giriş noktası, pipeline orkestrasyonu
+├── analyze.py           # CLI giriş noktası, pipeline orkestrasyonu + tek-sprite yolu
 ├── metadata_reader.py   # Faz 1.1 — JSON/XML/Unity .meta okuma
 ├── block_splitter.py    # Faz 1.2 — bağımsız blok ayırma (connected component)
-├── grid_detector.py     # Faz 1.3 — kanıta dayalı grid tespiti + dilimleme
+├── grid_detector.py     # Faz 1.3 — frame-grid + ölçek-bağımsız grid + güvenilirlik
 ├── pattern_library.py   # Faz 2.2b — bilinen tileset kalıpları (9/16/47 tile)
 ├── classifier.py        # Faz 2 — tip tespiti, isimlendirme, Faz 3 hook (dolu)
 ├── image_utils.py       # Ortak: içerik/arka-plan maskesi, min 8x8 kuralı
@@ -144,58 +268,59 @@ tilescribe/
 ├── apply_cloud_answers.py # Faz 3 — manuel cevapları geri besleme
 ├── requirements.txt
 ├── tests/
-│   └── test_pipeline.py # 5 sentetik senaryo
+│   ├── test_pipeline.py # 6 sentetik Faz 1-2 senaryosu
+│   └── test_phase3.py   # 7 Faz 3 senaryosu
 └── assets/
     ├── input/           # kaynak sprite sheet'ler
     └── output/          # analiz sonuçları
 ```
 
----
+### `grid_detector.py` içindeki başlıca fonksiyonlar
 
-## Bilinen kalıp kütüphanesi
-
-`pattern_library.py` içinde sabit veri yapısı olarak tanımlıdır ve kolayca
-genişletilebilir:
-
-- **9-tile** (3×3): 4 köşe + 4 kenar + 1 orta — en yaygın basit durum
-- **16-tile** Wang/blob (4×4)
-- **47-tile** blob (7×7, RPG Maker tarzı)
+| Fonksiyon | Görev |
+|-----------|-------|
+| `detect_frame_grid` | Sabit hücreli frame/animasyon grid'i (tüm-görsel) |
+| `detect_grid` | Ölçekten bağımsız, kanıta dayalı blok grid tespiti |
+| `grid_reliability` | Grid'in "gerçek grid" olma güvenilirliği (0-1) |
+| `grid_occupied_count` | Dolu hücre sayısı (tek-sprite guard'ı) |
+| `slice_grid` | Grid'e göre tile kesme (şeffaf dolguyla kenar koruması) |
+| `_candidate_cell_sizes` | Standart + bölen tabanlı aday boyut üretimi |
+| `_grid_energy_ratio` | Gradyan-enerjinin sınırlarda toplanma oranı |
 
 ---
 
 ## Test
 
 ```bash
-python tests/test_pipeline.py
+python tests/test_pipeline.py    # Faz 1-2
+python tests/test_phase3.py      # Faz 3
 ```
 
-Sentetik görsellerle 5 senaryoyu doğrular:
+`test_pipeline.py` sentetik görsellerle 6 senaryoyu doğrular:
 
 1. 3×3 (9 tile) basit blob — net eşleşme, yüksek güven
 2. 16×16 tile + 1px padding — grid kayması olmamalı
 3. Aynı PNG'de iki bağımsız blok — karıştırılmadan ayrı işlenmeli
 4. Yatay animasyon şeridi — sıralı isimlendirme, kalıba zorlanmamalı
 5. Bilinmeyen 5×7 grid — zorla kalıba uydurulmamalı, düşük güvenle işaretlenmeli
+6. Alt klasör yapısının çıktıda korunması
 
 ---
 
 ## Faz 3 — Belirsizleri çözme (vision model + manuel cloud)
 
-Faz 1-2'nin `rapor.json`'unda düşük güvenle (`confidence < 0.6`) işaretlenmiş
-tile'lar, ayrı ve **opsiyonel** bir CLI aracıyla çözülür. Faz 1-2 akışı
-bağımsız çalışmaya devam eder; Faz 3 mevcut bir çıktı klasörünün üzerine
-rafine edici bir adım olarak eklenir.
-
-Mantık iki kademelidir:
+Faz 1-2'nin `rapor.json`'unda düşük güvenle işaretlenmiş tile'lar, ayrı ve
+**opsiyonel** bir CLI aracıyla çözülür. Faz 1-2 akışı bağımsız çalışmaya devam
+eder; Faz 3 mevcut bir çıktı klasörünün üzerine rafine edici bir adım olarak
+eklenir. Mantık iki kademelidir:
 
 1. **Yerel model** — aynı bloktaki belirsizler tek bir numaralı **contact
    sheet** görselinde birleştirilir ve tek promptta yerel bir Ollama
    vision-language modeline (varsayılan `qwen2.5vl:7b`) sorulur. Model yeterli
    güvenle (`>= 0.6`) isim verirse tile yeniden adlandırılır.
-2. **Manuel cloud kuyruğu** — model emin olamazsa (düşük güven / "bilmiyorum" /
-   bozuk çıktı) tile zorla isimlendirilmez; `faz3_cloud_kuyrugu/` altında
-   Claude/ChatGPT'ye yapıştırılabilir hazır bir soru metni + cevap şablonu
-   üretilir. İnsan cevabı geri beslenir.
+2. **Manuel cloud kuyruğu** — model emin olamazsa tile zorla isimlendirilmez;
+   `faz3_cloud_kuyrugu/` altında Claude/ChatGPT'ye yapıştırılabilir hazır bir
+   soru metni + cevap şablonu üretilir. İnsan cevabı geri beslenir.
 
 ### Kurulum (Faz 3 ek gereksinimi)
 
@@ -224,24 +349,8 @@ python apply_cloud_answers.py <run> <run>/faz3_cloud_kuyrugu/cevap_sablonu.json
 ```
 
 Her değişiklik (eski isim → yeni isim, kaynak, zaman) `faz3_degisiklik_log.json`
-içinde izlenir. `rapor.json` ve log **atomik** yazılır (yarım/bozuk dosya
-oluşmaz); isim çakışmasında dosyalar `_2/_3` ekiyle korunur, asla üzerine
-yazılmaz; araç **idempotent**tir (aynı klasörde tekrar çalıştırmak zaten
-çözülmüş kayıtları atlar).
-
-### Faz 3 dosyaları
-
-```
-phase3_io.py          # atomik yazma, güvenli rename, idempotency, rapor formatı
-ollama_client.py      # Ollama HTTP API istemcisi + JSON çıktı ayrıştırma
-contact_sheet.py      # numaralı contact sheet üretimi (Pillow)
-resolve_uncertain.py  # Faz 3 ana CLI (yerel model + cloud kuyruğu)
-apply_cloud_answers.py# manuel cevapları geri besleme
-```
-
-`classifier.classify_tile()` hook'u da dolduruldu: `context` içinde bir
-`ollama_client` verilirse tek-tile sınıflandırma yapar; verilmezse (analyze.py'nin
-kullandığı yol) eski nötr davranış aynen korunur.
+içinde izlenir. `rapor.json` ve log **atomik** yazılır; isim çakışmasında
+dosyalar `_2/_3` ekiyle korunur; araç **idempotent**tir.
 
 ---
 
@@ -249,10 +358,18 @@ kullandığı yol) eski nötr davranış aynen korunur.
 
 Faz 1-2: okur, dilimler, kesin kurallarla isimlendirir, gerisini dürüstçe
 "bilmiyorum" der. Faz 3: belirsizleri yerel model + manuel cloud ile çözer.
-Henüz **yapılmayanlar**:
+Piksel geometrisiyle güvenilir çözülemeyen, **metadata/isim ipucu** gerektiren
+durumlar (bilinçli olarak tek sprite bırakılır):
+
+- **Gutter'sız (kenar-kenara) terrain tileset'leri** — doğru tile boyutu ancak
+  metadata veya klasör/isim ipucuyla (ör. "Terrain" → 64px) güvenilir bulunur.
+- **UI 9-slice / 3-slice** — şu an bölünmez (tek sprite); istenirse `_9Slides`
+  gibi isim ipucuyla eklenebilir.
+- **Bitişik (gutter'sız) animasyon şeritleri** — frame'ler birbirine değiyorsa
+  projeksiyon pitch bulamaz; metadata gerekir.
+
+Ayrıca henüz yapılmayanlar:
 
 - Otomatik cloud API çağrısı (Anthropic/OpenAI) — cloud adımı manuel
 - Unity'ye import, MCP tool çağrısı
 - WFC adjacency / komşuluk çıkarımı (Faz 4-5)
-```
-

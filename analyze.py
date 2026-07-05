@@ -29,9 +29,23 @@ from classifier import (
     NamingStatus,
     SheetType,
     classify_block,
+    derive_base_name,
 )
-from grid_detector import _find_transparent_bands, detect_grid, is_empty_tile, slice_grid
-from image_utils import detect_background_color
+from grid_detector import (
+    _find_transparent_bands,
+    detect_frame_grid,
+    detect_grid,
+    grid_occupied_count,
+    grid_reliability,
+    is_empty_tile,
+    slice_grid,
+)
+from image_utils import content_mask, detect_background_color
+
+# Bir grid'in "gerçek grid" (dilimlenmeli) sayılması için gereken en düşük
+# güvenilirlik. Bu eşiğin altındaki bloklar dilimlenmez, tek sprite olarak
+# çıkarılır. Ölçümlerde gerçek tek sprite'lar ≤0.71, gerçek grid'ler ~1.0.
+_GRID_RELIABILITY_FLOOR = 0.8
 from metadata_reader import MetadataResult, read_metadata
 
 
@@ -218,6 +232,21 @@ def _process_blind(
     # (Tek renk bir tile/blokta otomatik tespit yanıltır — bu yüzden sheet ölçeği.)
     sheet_bg = detect_background_color(arr)
 
+    # Sabit hücreli frame/animasyon sheet'i mi? (gutter'la ayrılmış 128/192px kareler)
+    # Öyleyse CC parçalamaya düşmeden tüm görseli tek grid olarak kes: her siluetin
+    # kendi bloğuna ayrılıp minik çöp tile'lara doğranmasını önler.
+    frame_grid = detect_frame_grid(arr, bg_color=sheet_bg)
+    if frame_grid is not None:
+        block = ImageBlock(
+            block_id=1, x=0, y=0, width=arr.shape[1], height=arr.shape[0], pixels=arr
+        )
+        block_entry = _process_block(
+            block, 0, source_path, tiles_dir, report, sheet_bg, None,
+            precomputed_grid=frame_grid,
+        )
+        report["blocks"].append(block_entry)
+        return
+
     # Önce tüm görselde grid var mı dene — padding'li tileset CC ile parçalanmasın
     full_grid = detect_grid(arr, bg_color=sheet_bg)
     has_split = _find_transparent_bands(arr, min_gap=4, bg_color=sheet_bg)
@@ -322,12 +351,39 @@ def _process_block(
     report: dict,
     bg_color=None,
     position_hint: str | None = None,
+    precomputed_grid=None,
 ) -> dict:
-    """Tek bağımsız bloğu grid tespiti + Faz 2 sınıflandırmasından geçir."""
+    """Tek bağımsız bloğu grid tespiti + Faz 2 sınıflandırmasından geçir.
+
+    precomputed_grid verilirse (sabit hücreli frame-grid yolu) grid tespiti
+    atlanır ve blok doğrudan verilen grid ile dilimlenip animasyon olarak
+    sınıflandırılır.
+    """
     pixels = block.pixels
 
     # --- Faz 1 Adım 1.3: Grid tespiti (sheet arka plan rengiyle) ---
-    grid = detect_grid(pixels, bg_color=bg_color)
+    if precomputed_grid is not None:
+        grid = precomputed_grid
+    else:
+        grid = detect_grid(pixels, bg_color=bg_color)
+        # Tek sprite kararı: bir bloğu dilimlemek için POZİTİF kanıt şart.
+        # Aşağıdaki durumlarda blok parçalanmaz, içeriğe kırpılmış tek sprite
+        # olarak kaydedilir (UI, bina, ikon, dekor, tek karakter vb.):
+        #   - grid belirsiz (net bir bölünme yok),
+        #   - tek hücre (zaten bölünme yok),
+        #   - grid bulundu ama gerçek grid kanıtı (gutter / sınır-enerjisi) zayıf.
+        # Böylece "kanıtsız dilimleme → çöp tile" yerine sprite bütün kalır.
+        is_single = (
+            grid.status != "ok"
+            or grid.rows * grid.cols <= 1
+            or grid_occupied_count(pixels, grid, bg_color) < 2
+            or grid_reliability(pixels, grid, bg_color) < _GRID_RELIABILITY_FLOOR
+        )
+        if is_single:
+            return _single_sprite_entry(
+                block, block_index, source_path, tiles_dir, report,
+                bg_color, position_hint,
+            )
 
     block_entry: dict = {
         "block_id": block.block_id,
@@ -348,6 +404,7 @@ def _process_block(
 
     if grid.status == "belirsiz_grid":
         block_entry["sheet_type"] = "belirsiz_grid"
+        block_entry["sheet_type_confidence"] = 0.0
         report["uncertain_for_phase3"].append(
             {
                 "reason": "belirsiz_grid",
@@ -361,6 +418,9 @@ def _process_block(
     tiles = slice_grid(pixels, grid)
 
     # --- Faz 2: Sınıflandırma ve isimlendirme ---
+    # Frame-grid yolunda tip kesindir (gutter'la ayrılmış bağımsız kareler): her
+    # dolu hücre bir animasyon frame'i olarak isimlendirilir.
+    forced = SheetType.ANIMATION if precomputed_grid is not None else None
     classification: BlockClassification = classify_block(
         block.block_id,
         grid,
@@ -369,6 +429,7 @@ def _process_block(
         block_index,
         bg_color=bg_color,
         position_hint=position_hint,
+        force_type=forced,
     )
 
     block_entry["sheet_type"] = classification.sheet_type.value
@@ -415,6 +476,62 @@ def _process_block(
             )
 
     return block_entry
+
+
+def _single_sprite_entry(
+    block: ImageBlock,
+    block_index: int,
+    source_path: Path,
+    tiles_dir: Path,
+    report: dict,
+    bg_color=None,
+    position_hint: str | None = None,
+) -> dict:
+    """Bloğu dilimlemeden tek bir sprite olarak kaydet (içeriğe kırpılmış).
+
+    Güvenilir grid kanıtı olmayan bloklar (UI elemanları, binalar, ikonlar,
+    dekor, tek karakter sprite'ları) parçalanmaz — bütün olarak çıkarılır.
+    """
+    pixels = block.pixels
+    mask = content_mask(pixels, bg_color)
+    ys, xs = np.where(mask)
+    if len(xs) > 0:
+        y0, y1 = int(ys.min()), int(ys.max()) + 1
+        x0, x1 = int(xs.min()), int(xs.max()) + 1
+        crop = pixels[y0:y1, x0:x1].copy()
+    else:
+        crop = pixels
+
+    base_name = derive_base_name(source_path, block_index, position_hint)
+    name = f"{base_name}.png"
+    Image.fromarray(crop, "RGBA").save(tiles_dir / name)
+
+    return {
+        "block_id": block.block_id,
+        "bbox": {"x": block.x, "y": block.y, "width": block.width, "height": block.height},
+        "grid": {
+            "tile_width": crop.shape[1],
+            "tile_height": crop.shape[0],
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok",
+        },
+        "sheet_type": SheetType.SINGLE.value,
+        "sheet_type_confidence": 0.9,
+        "pattern": None,
+        "tiles": [
+            {
+                "name": name,
+                "row": 0,
+                "col": 0,
+                "confidence": 0.9,
+                "status": NamingStatus.NAMED.value,
+                "semantic_tag": "single_sprite",
+            }
+        ],
+    }
 
 
 def _get_tile_pixels(

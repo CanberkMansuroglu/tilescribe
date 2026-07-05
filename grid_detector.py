@@ -10,12 +10,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy import ndimage
 
 from image_utils import AUTO_DETECT, MIN_TILE_DIM, content_mask, empty_lines_from_mask
 
 # Pixel-art'ta yaygın tile boyutları (px). Minimum 8x8 kuralı gereği 8'den
 # küçük boyut denenmez.
 STANDARD_TILE_SIZES = (8, 12, 16, 24, 32, 48, 64)
+
+# Sabit hücreli frame/animasyon sheet'lerinde bir eksende beklenen en fazla
+# hücre sayısı. Bundan fazlası büyük ihtimalle küçük-tile'lı bir tileset'tir;
+# frame-grid yolu devreye girmez, mevcut grid/CC mantığına bırakılır.
+_MAX_FRAME_CELLS = 64
+# Bir hücrenin en küçük kenarı (px). Bundan küçük hücre "frame" sayılmaz.
+_MIN_FRAME_CELL = 16
+# İçerik bileşenlerinin tek hücre içinde kalma oranı için alt eşik. Gutter'lı
+# frame sheet'lerde her siluet kendi hücresindedir; kenar-kenara terrain
+# tileset'inde büyük bağlı bölgeler hücre sınırlarını aşar ve bu oran düşer.
+_FRAME_CONTAINMENT_THRESHOLD = 0.9
 
 
 @dataclass
@@ -48,10 +60,16 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
     mask = content_mask(pixels, bg_color)
     empty_rows, empty_cols = empty_lines_from_mask(mask)
 
+    # Gradyan profilleri: doğru tile adımı, renk sıçramalarını (gradyan enerjisini)
+    # tam hücre sınırlarında toplar. Ölçekten bağımsız ve yanlış pitch'i eler.
+    col_grad = _axis_gradient_profile(pixels, mask, axis=1)
+    row_grad = _axis_gradient_profile(pixels, mask, axis=0)
+
     best: GridDetectionResult | None = None
     best_score = -1.0
+    best_energy = -1.0
 
-    for tile_size in STANDARD_TILE_SIZES:
+    for tile_size in _candidate_cell_sizes(w, h):
         # Minimum 8x8 kuralı: 8'den küçük tile denenmez
         if tile_size < MIN_TILE_DIM:
             continue
@@ -89,6 +107,12 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
                 pixels, mask, tile_size, padding, rows, cols
             )
 
+            # Kanıt 3: gradyan enerjisinin hücre sınırlarında toplanma oranı.
+            # Doğru pitch'te renk sıçramaları tam sınırlara denk gelir → yüksek;
+            # yanlış pitch'te sınırlar hücre içine düşer → düşük. Zayıf renk
+            # farklarında bile (edge_evidence yetersizken) doğru boyutu seçtirir.
+            energy = _grid_energy_ratio(col_grad, row_grad, tile_size, padding, rows, cols)
+
             # Yatay/dikey şerit görsellerde tek satır/sütun grid'ini tercih et
             aspect = w / max(h, 1)
             strip_bonus = 0.0
@@ -98,19 +122,23 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
                 strip_bonus = 0.15
 
             score = (
-                padding_score * 0.4
-                + divisibility_score * 0.2
-                + interior_evidence * 0.25
-                + edge_evidence * 0.3
+                padding_score * 0.35
+                + divisibility_score * 0.15
+                + interior_evidence * 0.2
+                + edge_evidence * 0.2
+                + energy * 0.35
                 + strip_bonus
             )
 
+            # Eşitlikte gradyan enerjisi yüksek olanı (doğru pitch) tercih et —
+            # "büyük tile'ı seç" eşitlik-bozucusu yanlış hizalı grid seçtiriyordu.
             if score > best_score or (
                 best is not None
                 and abs(score - best_score) < 0.05
-                and tile_size > best.tile_width
+                and energy > best_energy
             ):
                 best_score = score
+                best_energy = energy
                 confidence = min(1.0, score)
                 best = GridDetectionResult(
                     tile_width=tile_size,
@@ -134,6 +162,274 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
         )
 
     return best
+
+
+def _axis_gradient_profile(pixels: np.ndarray, mask: np.ndarray, axis: int) -> np.ndarray:
+    """Bir eksende komşu piksel renk farkının içerik-ortalaması (1B profil).
+
+    axis=1 → sütun profili (uzunluk W): x-1 ile x arası fark, içerik satırları
+    üzerinden ortalanır. axis=0 → satır profili (uzunluk H). Grid sınırlarında
+    renk sıçramaları bu profilde tepe yapar.
+    """
+    rgb = pixels[:, :, :3].astype(np.float32)
+    if axis == 1:
+        diff = np.abs(rgb[:, 1:, :] - rgb[:, :-1, :]).mean(axis=2)
+        valid = mask[:, 1:] | mask[:, :-1]
+        prof = np.zeros(pixels.shape[1], dtype=np.float32)
+        count = valid.sum(axis=0)
+        prof[1:] = np.where(count > 0, (diff * valid).sum(axis=0) / np.maximum(count, 1), 0.0)
+    else:
+        diff = np.abs(rgb[1:, :, :] - rgb[:-1, :, :]).mean(axis=2)
+        valid = mask[1:, :] | mask[:-1, :]
+        prof = np.zeros(pixels.shape[0], dtype=np.float32)
+        count = valid.sum(axis=1)
+        prof[1:] = np.where(count > 0, (diff * valid).sum(axis=1) / np.maximum(count, 1), 0.0)
+    return prof
+
+
+def _axis_energy_ratio(profile: np.ndarray, period: int, cells: int) -> float:
+    """Gradyan enerjisinin (renk sıçramalarının) hücre sınırlarında toplanma oranı.
+
+    Parça-sabit renkli gerçek bir grid'de tüm enerji sınırlardadır (→ ~1.0);
+    tek sprite'ta gradyan her yere yayılır (→ düşük). Ölçek bağımsızdır.
+    """
+    length = len(profile)
+    total = float(profile.sum()) + 1e-9
+    if cells < 2:
+        return 0.0
+    boundary_energy = 0.0
+    for k in range(1, cells):
+        b = k * period
+        if 0 < b < length:
+            boundary_energy += float(profile[max(0, b - 1) : min(length, b + 2)].max())
+    # Sınır başına en fazla tek tepe sayılır; toplam enerjiye oranla
+    return min(1.0, boundary_energy / total)
+
+
+def _grid_energy_ratio(
+    col_grad: np.ndarray,
+    row_grad: np.ndarray,
+    tile_size: int,
+    padding: int,
+    rows: int,
+    cols: int,
+) -> float:
+    """Grid'in bölünen eksenlerindeki sınır-enerji oranlarının ortalaması."""
+    period = tile_size + padding
+    parts: list[float] = []
+    if cols > 1:
+        parts.append(_axis_energy_ratio(col_grad, period, cols))
+    if rows > 1:
+        parts.append(_axis_energy_ratio(row_grad, period, rows))
+    if not parts:
+        return 0.0
+    return sum(parts) / len(parts)
+
+
+def grid_reliability(pixels: np.ndarray, grid: GridDetectionResult, bg_color=AUTO_DETECT) -> float:
+    """Bir grid'in "gerçek grid" olma güvenilirliği (0-1).
+
+    İki güvenilir sinyalin en büyüğü:
+    - Düzenli şeffaf/bg gutter kanıtı (padding'li veya boşluklu tileset), VEYA
+    - Gradyan enerjisinin hücre sınırlarında toplanması (parça-sabit tileset).
+
+    Kenar-kenara tek sprite'lar (bina, ikon, buton) ve düzensiz görsellerde
+    düşük çıkar → çağıran taraf bunları dilimlemeyip tek sprite olarak çıkarır.
+    Not: gutter'sız terrain tileset'leri de düşük çıkar; bunlar metadata/isim
+    ipucu olmadan güvenilir biçimde dilimlenemez (bilinçli, güvenli davranış).
+    """
+    if grid.status != "ok" or grid.rows * grid.cols < 2:
+        return 0.0
+    mask = content_mask(pixels, bg_color)
+    empty_rows, empty_cols = empty_lines_from_mask(mask)
+    gutter = _interior_gap_evidence(
+        empty_rows, empty_cols, grid.tile_width, grid.padding, grid.rows, grid.cols
+    )
+    col_grad = _axis_gradient_profile(pixels, mask, axis=1)
+    row_grad = _axis_gradient_profile(pixels, mask, axis=0)
+    energy = _grid_energy_ratio(
+        col_grad, row_grad, grid.tile_width, grid.padding, grid.rows, grid.cols
+    )
+    return max(gutter, energy)
+
+
+def _candidate_cell_sizes(w: int, h: int) -> list[int]:
+    """Denenecek kare hücre boyutları — ölçekten bağımsız.
+
+    Sabit `STANDARD_TILE_SIZES` yalnızca pixel-art'a (≤64px) uygundu; yüksek
+    çözünürlüklü sprite'larda gerçek tile 128/192/256px olabilir. Bu yüzden
+    standart listeye ek olarak, görselin genişlik/yüksekliğini 2..64 hücreye
+    tam bölen boyutlar da aday olur. Böylece hem 8px pixel-art hem büyük kareler
+    tek mantıkla yakalanır.
+    """
+    sizes: set[int] = {s for s in STANDARD_TILE_SIZES if s >= MIN_TILE_DIM}
+    for dim in (w, h):
+        for n in range(2, _MAX_FRAME_CELLS + 1):
+            if dim % n == 0:
+                cell = dim // n
+                if cell >= MIN_TILE_DIM:
+                    sizes.add(cell)
+    return sorted(sizes)
+
+
+def detect_frame_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult | None:
+    """Sabit hücreli frame/animasyon sheet'i için tüm-görsel grid tespiti.
+
+    Bu paketlerde (ör. Tiny Swords) her animasyon karesi/objesi, şeffaf gutter'la
+    ayrılmış sabit boyutlu (çoğunlukla 128/192px) bir hücrenin içinde ortalanır.
+    `detect_grid` yalnızca 8-64px küçük tile boyutlarını denediği ve kareler arası
+    şeffaf bant CC parçalamaya düşürdüğü için bu düzen kaçırılıyordu; sonuçta her
+    siluet ayrı bir bloğa bölünüp minik çöp tile'lara doğranıyordu.
+
+    Burada hücre adımı (pitch), içerik projeksiyonundaki düzenli boşluklardan
+    çıkarılır. Terrain gibi kenar-kenara (gutter'sız) tileset'lerde büyük bağlı
+    bölgeler hücre sınırlarını aştığı için None döner ve mevcut mantığa düşülür.
+
+    Returns:
+        Tüm görseli kapsayan GridDetectionResult (padding=0) veya uygun değilse None.
+    """
+    mask = content_mask(pixels, bg_color)
+    if not mask.any():
+        return None
+
+    h, w = mask.shape
+    x_candidates = _axis_candidates(mask.any(axis=0), w)
+    y_candidates = _axis_candidates(mask.any(axis=1), h)
+
+    # İçerik bileşenlerinin bounding box'larını bir kez çıkar (containment için).
+    bboxes = _content_bboxes(mask)
+    if not bboxes:
+        return None
+
+    # İnceden kabaya: gutter'a oturan en ince grid, her frame'i tek hücrede tutan
+    # ilk (cols, rows) kombinasyonunda gerçek frame adımını verir.
+    for cols, cell_w in x_candidates:
+        for rows, cell_h in y_candidates:
+            if rows * cols < 2:
+                continue
+            if cell_w < _MIN_FRAME_CELL or cell_h < _MIN_FRAME_CELL:
+                continue
+            containment = _frame_containment_ratio(bboxes, cell_h, cell_w)
+            if containment < _FRAME_CONTAINMENT_THRESHOLD:
+                continue
+            # Doluluk guard'ı: gerçek bir frame-grid'in en az 2 dolu hücresi olmalı
+            # ve hücrelerin çoğu dolu olmalı. Tek bir obje büyük/uzun bir tuvalde
+            # yüzdüğünde (ikon, tek bina) boş hücreler yüzünden sahte grid çıkıyordu.
+            occupied = _occupied_cell_count(mask, rows, cols, cell_h, cell_w)
+            if occupied < 2 or occupied * 2 < rows * cols:
+                continue
+            confidence = min(0.95, 0.5 + containment * 0.45)
+            return GridDetectionResult(
+                tile_width=cell_w,
+                tile_height=cell_h,
+                padding=0,
+                rows=rows,
+                cols=cols,
+                confidence=confidence,
+                status="ok",
+            )
+
+    return None
+
+
+def _occupied_cell_count(
+    mask: np.ndarray, rows: int, cols: int, cell_h: int, cell_w: int, padding: int = 0
+) -> int:
+    """İçerik barındıran (boş olmayan) hücre sayısı."""
+    period_x = cell_w + padding
+    period_y = cell_h + padding
+    count = 0
+    for r in range(rows):
+        for c in range(cols):
+            y0, x0 = r * period_y, c * period_x
+            if mask[y0 : y0 + cell_h, x0 : x0 + cell_w].any():
+                count += 1
+    return count
+
+
+def grid_occupied_count(pixels: np.ndarray, grid: GridDetectionResult, bg_color=AUTO_DETECT) -> int:
+    """Bir grid'in içerik barındıran hücre sayısı (tek-sprite guard'ı için)."""
+    if grid.rows < 1 or grid.cols < 1:
+        return 0
+    mask = content_mask(pixels, bg_color)
+    return _occupied_cell_count(mask, grid.rows, grid.cols, grid.tile_height, grid.tile_width, grid.padding)
+
+
+# İç sınırların "gutter'a oturmuş" (boş) sayılması için gereken oran. Bazı
+# frame'ler hücre kenarına değebileceğinden %100 aranmaz.
+_BOUNDARY_EMPTY_RATIO = 0.9
+
+
+def _axis_candidates(content_line: np.ndarray, total: int) -> list[tuple[int, int]]:
+    """Bu eksende gutter'a oturan aday (hücre_sayısı, hücre_boyu) listesi.
+
+    İç sınırlarının çoğu boş (şeffaf gutter) olan bölenler; inceden kabaya
+    sıralı. Sonuna daima (1, total) "bu eksende bölme yok" seçeneği eklenir;
+    böylece yatay/dikey şeritler (tek satır/sütun) de çözülür.
+    """
+    n_line = len(content_line)
+    candidates: list[tuple[int, int]] = []
+    for n in range(_MAX_FRAME_CELLS, 1, -1):
+        if total % n != 0:
+            continue
+        cell = total // n
+        if cell < _MIN_FRAME_CELL:
+            continue
+        empty_hits = 0
+        for k in range(1, n):
+            idx = k * cell
+            left = bool(content_line[idx - 1]) if 0 < idx <= n_line else False
+            here = bool(content_line[idx]) if idx < n_line else False
+            if not left and not here:
+                empty_hits += 1
+        if (n - 1) and empty_hits / (n - 1) >= _BOUNDARY_EMPTY_RATIO:
+            candidates.append((n, cell))
+    candidates.append((1, total))
+    return candidates
+
+
+def _content_bboxes(
+    mask: np.ndarray,
+    min_area: int = MIN_TILE_DIM * MIN_TILE_DIM,
+) -> list[tuple[int, int, int, int]]:
+    """İçerik connected component'lerinin (y0, y1, x0, x1) kutularını çıkar."""
+    labeled, num = ndimage.label(mask)
+    if num == 0:
+        return []
+    boxes: list[tuple[int, int, int, int]] = []
+    for sl in ndimage.find_objects(labeled):
+        if sl is None:
+            continue
+        ys, xs = sl
+        y0, y1 = ys.start, ys.stop - 1
+        x0, x1 = xs.start, xs.stop - 1
+        if (y1 - y0 + 1) * (x1 - x0 + 1) < min_area:
+            continue
+        boxes.append((y0, y1, x0, x1))
+    return boxes
+
+
+def _frame_containment_ratio(
+    bboxes: list[tuple[int, int, int, int]],
+    cell_h: int,
+    cell_w: int,
+) -> float:
+    """Bileşen kutularının tek bir hücre içinde kalma oranı (alan ağırlıklı).
+
+    Kutu tamamen tek bir hücreye düşüyorsa "contained" sayılır. Gutter'lı frame
+    sheet'lerinde ~1.0; kenar-kenara terrain tileset'inde büyük bağlı bölgeler
+    hücre sınırlarını aştığı için düşük çıkar ve frame-grid yolu devreye girmez.
+    """
+    total_area = 0
+    contained_area = 0
+    for y0, y1, x0, x1 in bboxes:
+        area = (y1 - y0 + 1) * (x1 - x0 + 1)
+        total_area += area
+        if (x0 // cell_w == x1 // cell_w) and (y0 // cell_h == y1 // cell_h):
+            contained_area += area
+    if total_area == 0:
+        return 0.0
+    return contained_area / total_area
 
 
 def _interior_gap_evidence(

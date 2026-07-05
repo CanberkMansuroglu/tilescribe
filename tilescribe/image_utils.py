@@ -10,17 +10,18 @@ from __future__ import annotations
 
 import numpy as np
 
-# --- Global kurallar ---
+# Sabitler artık merkezî config.py'de. MIN_TILE_DIM buradan yeniden ihraç
+# edilir (block_splitter/grid_detector `from image_utils import MIN_TILE_DIM`
+# ile alır) — tek kaynak yine config'dir.
+from tilescribe.config import BG_COLOR_TOLERANCE, BG_DOMINANCE_RATIO, MIN_TILE_DIM
 
-# İşlenecek en küçük tile/blok kenarı (px). Bundan küçük parçalar gürültü/dekor
-# sayılıp atlanır. Kullanıcı kuralı: minimum 8x8 üzerinden çalış.
-MIN_TILE_DIM = 8
-
-# Bir pikselin "arka plan rengine yakın" sayılması için kanal başına tolerans.
-_BG_COLOR_TOLERANCE = 12
-
-# Kenar piksellerinin en az bu oranı tek renkse, o renk arka plan kabul edilir.
-_BG_DOMINANCE_RATIO = 0.6
+__all__ = [
+    "MIN_TILE_DIM",
+    "AUTO_DETECT",
+    "detect_background_color",
+    "content_mask",
+    "empty_lines_from_mask",
+]
 
 
 def detect_background_color(pixels: np.ndarray) -> tuple[int, int, int] | None:
@@ -59,7 +60,7 @@ def detect_background_color(pixels: np.ndarray) -> tuple[int, int, int] | None:
     dominant = values[np.argmax(counts)]
     dominance = counts.max() / len(packed)
 
-    if dominance < _BG_DOMINANCE_RATIO:
+    if dominance < BG_DOMINANCE_RATIO:
         # Kenar çeşitli renklerde → düz arka plan yok
         return None
 
@@ -97,7 +98,7 @@ def content_mask(pixels: np.ndarray, bg_color=AUTO_DETECT) -> np.ndarray:
     if bg_color is not None:
         rgb = pixels[:, :, :3].astype(np.int16)
         diff = np.abs(rgb - np.array(bg_color, dtype=np.int16))
-        near_bg = np.all(diff <= _BG_COLOR_TOLERANCE, axis=2)
+        near_bg = np.all(diff <= BG_COLOR_TOLERANCE, axis=2)
         # İçerik = opak VE arka plan rengine yakın değil
         mask = mask & ~near_bg
 

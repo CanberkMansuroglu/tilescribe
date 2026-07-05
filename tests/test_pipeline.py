@@ -22,7 +22,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from analyze import (
+from tilescribe.analyze import (
     collect_images,
     process_image,
     relative_output_key,
@@ -218,7 +218,7 @@ def run_tests() -> int:
             failures.append(f"S5: bilinmeyen_kalip count={len(unknown)}")
 
         # --- Senaryo 7: global konsensüs (gutter'sız terrain adaları) ---
-        from grid_detector import compute_grid_consensus, grid_from_tile_size
+        from tilescribe.detect.grid import compute_grid_consensus, grid_from_tile_size
 
         # Gerçek Tilemap_Flat ada boyutları: 64px tile, CC kırpması ±1-2px.
         # Ham GCD 1'e çöker; toleranslı konsensüs T=64 bulmalı.
@@ -308,6 +308,11 @@ def run_tests() -> int:
 
     print("Tüm 7 senaryo geçti ✓")
     return 0
+
+
+def test_pipeline_scenarios():
+    """pytest giriş noktası — tüm senaryolar başarılıysa 0 döner."""
+    assert run_tests() == 0
 
 
 if __name__ == "__main__":

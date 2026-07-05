@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tilescribe"
+version = "0.1.0"
+description = "Sprite sheet / tileset / animasyon görsellerini otomatik dilimleyen, sınıflandıran ve isimlendiren CLI aracı."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "Pillow>=10.0.0",
+    "numpy>=1.24.0",
+    "scipy>=1.10.0",
+    "requests>=2.31.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+tilescribe = "tilescribe.analyze:main"
+tilescribe-resolve = "tilescribe.phase3.resolve:main"
+tilescribe-apply = "tilescribe.phase3.apply_answers:main"
+
+[tool.setuptools.packages.find]
+include = ["tilescribe*"]
+
+[tool.pytest.ini_options]
+# Depo kökünü import path'ine ekle ki testler paket kurulmadan da
+# `import tilescribe...` yapabilsin (sys.path hilesine gerek kalmaz).
+pythonpath = ["."]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

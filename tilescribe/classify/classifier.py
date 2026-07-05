@@ -6,7 +6,6 @@ Faz 3 için vision model hook'u classify_tile() olarak bırakıldı.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -14,14 +13,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from grid_detector import GridDetectionResult
-from image_utils import AUTO_DETECT, content_mask
-from pattern_library import TilePattern, get_label_for_cell, match_pattern
-
-# Bilinen kalıbı uygulamak için gereken minimum "görsel bağlanırlık" skoru.
-# Komşu hücreler ortak sınırda birbirine değmiyorsa (bağımsız objeler gibi),
-# grid boyutu kalıba uysa bile kalıp zorla uygulanmaz.
-_PATTERN_CONNECTIVITY_THRESHOLD = 0.5
+from tilescribe.config import PATTERN_CONNECTIVITY_THRESHOLD
+from tilescribe.detect.grid import GridDetectionResult
+from tilescribe.image_utils import AUTO_DETECT, content_mask
+from tilescribe.naming import derive_base_name, sanitize_label
+from tilescribe.classify.patterns import TilePattern, get_label_for_cell, match_pattern
 
 
 class SheetType(str, Enum):
@@ -165,7 +161,7 @@ def _classify_tile_with_client(
     if conf < 0.6 or label in ("", "bilmiyorum", "bilinmiyor", "unknown", "belirsiz"):
         return fallback
 
-    tag = re.sub(r"[^a-z0-9_]+", "_", label.replace(" ", "_").replace("-", "_")).strip("_")
+    tag = sanitize_label(label)
     return Label(
         name=f"tile_r{row}_c{col}_{tag}.png",
         confidence=conf,
@@ -291,26 +287,6 @@ def _is_empty(pixels: np.ndarray, bg_color=AUTO_DETECT) -> bool:
 # --- İsimlendirme ---
 
 
-def derive_base_name(
-    source_path: Path,
-    block_index: int = 0,
-    position_hint: str | None = None,
-) -> str:
-    """Dosya/klasör adından taban isim türet.
-
-    position_hint verilirse (ör. "top_left") blok bunu kullanır — böylece
-    çok bloklu sheet'lerde "block1/block2" yerine konum bazlı okunur isimler olur.
-    Verilmezse eski davranış (tek blokta düz isim, çok blokta blockN) korunur.
-    """
-    stem = source_path.stem
-    stem = re.sub(r"[^\w\-]", "_", stem)
-    if position_hint:
-        return f"{stem}_{position_hint}"
-    if block_index > 0:
-        return f"{stem}_block{block_index}"
-    return stem or "sprite"
-
-
 def name_animation_tiles(
     base_name: str,
     tiles: list[tuple[int, int, np.ndarray]],
@@ -401,7 +377,7 @@ def name_tileset_tiles(
     # (bağımsız objeler gibi) kalıbı zorla uygulama — dürüstçe "bilinmeyen" say.
     if pattern is not None:
         connectivity = _pattern_connectivity_score(tiles, bg_color=bg_color)
-        if connectivity < _PATTERN_CONNECTIVITY_THRESHOLD:
+        if connectivity < PATTERN_CONNECTIVITY_THRESHOLD:
             pattern = None
 
     labels: list[Label] = []

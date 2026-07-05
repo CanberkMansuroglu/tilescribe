@@ -26,9 +26,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-import apply_cloud_answers
-import resolve_uncertain
-from contact_sheet import TileCell, build_contact_sheet
+import tilescribe.phase3.apply_answers as apply_cloud_answers
+import tilescribe.phase3.resolve as resolve_uncertain
+from tilescribe.phase3.contact_sheet import TileCell, build_contact_sheet
 
 
 # --- Sahte Ollama client'ları (aynı arayüz: is_available / generate / unavailable_message) ---
@@ -238,6 +238,11 @@ def run_tests() -> int:
 
     print("Tüm 7 Faz 3 senaryosu geçti ✓")
     return 0
+
+
+def test_phase3_scenarios():
+    """pytest giriş noktası — tüm senaryolar başarılıysa 0 döner."""
+    assert run_tests() == 0
 
 
 if __name__ == "__main__":

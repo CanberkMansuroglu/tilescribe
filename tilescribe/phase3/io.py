@@ -18,13 +18,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+# UNCERTAIN_THRESHOLD config.py'de tanımlıdır; buradan yeniden ihraç edilir
+# (resolve_uncertain `from phase3_io import UNCERTAIN_THRESHOLD` ile alır).
+from tilescribe.config import UNCERTAIN_THRESHOLD
+
 
 # Faz 1-2'nin ürettiği rapor dosyalarının sabit adları
 REPORT_NAME = "rapor.json"
 CHANGE_LOG_NAME = "faz3_degisiklik_log.json"
-
-# confidence bu eşiğin ALTINDA olan tile'lar belirsiz sayılır (plan gereği < 0.6)
-UNCERTAIN_THRESHOLD = 0.6
 
 # Faz 3'te işlenmeye aday tile durumları (belirsiz_grid bloklar bunun dışında,
 # çünkü onların dilimlenmiş bir PNG'si yok — bilinçli olarak atlanır)

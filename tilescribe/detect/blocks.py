@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 
-from image_utils import MIN_TILE_DIM, content_mask
+from tilescribe.image_utils import MIN_TILE_DIM, content_mask
 
 
 @dataclass

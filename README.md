@@ -295,47 +295,88 @@ alanları da bulunur.
 
 ## Proje yapısı
 
+Kod, kök dizindeki tek dosyalık yığından katmanlı bir `tilescribe/` paketine
+taşındı. Kök dizindeki `analyze.py` / `resolve_uncertain.py` /
+`apply_cloud_answers.py` yalnızca ince CLI kabuklarıdır (mevcut komutları korur);
+asıl mantık pakettedir.
+
 ```
-tilescribe/
-├── analyze.py           # CLI giriş noktası, pipeline orkestrasyonu + tek-sprite yolu
-├── metadata_reader.py   # Faz 1.1 — JSON/XML/Unity .meta okuma
-├── block_splitter.py    # Faz 1.2 — bağımsız blok ayırma (connected component)
-├── grid_detector.py     # Faz 1.3 — frame-grid + ölçek-bağımsız grid + global konsensüs + güvenilirlik
-├── pattern_library.py   # Faz 2.2b — bilinen tileset kalıpları (9/16/47 tile)
-├── classifier.py        # Faz 2 — tip tespiti, isimlendirme, Faz 3 hook (dolu)
-├── image_utils.py       # Ortak: içerik/arka-plan maskesi, min 8x8 kuralı
-├── phase3_io.py         # Faz 3 — atomik yazma, güvenli rename, idempotency
-├── ollama_client.py     # Faz 3 — Ollama HTTP istemcisi + JSON ayrıştırma
-├── contact_sheet.py     # Faz 3 — numaralı contact sheet üretimi
-├── resolve_uncertain.py # Faz 3 — ana CLI (yerel model + cloud kuyruğu)
-├── apply_cloud_answers.py # Faz 3 — manuel cevapları geri besleme
+.
+├── pyproject.toml              # paketleme, bağımlılıklar, konsol komutları, pytest/ruff
 ├── requirements.txt
+├── analyze.py                  # ince CLI kabuğu → tilescribe.analyze:main
+├── resolve_uncertain.py        # ince CLI kabuğu → tilescribe.phase3.resolve:main
+├── apply_cloud_answers.py      # ince CLI kabuğu → tilescribe.phase3.apply_answers:main
+│
+├── tilescribe/                 # ana paket
+│   ├── config.py               # TÜM kalibrasyon eşikleri (tek kaynak)
+│   ├── models.py               # rapor/blok/tile şeması (dataclass'lar)
+│   ├── naming.py               # ortak dosya-adı / etiket üretimi
+│   ├── paths.py                # girdi/çıktı yol çözümleme
+│   ├── image_utils.py          # içerik/arka-plan maskesi, min 8x8 kuralı
+│   ├── decisions.py            # "gerçek grid mi, tek sprite mı?" saf kararı
+│   ├── pipeline.py             # Faz 1 & 2 orkestrasyonu (process_image)
+│   ├── report.py               # rapor kurma + özet + JSON/Markdown render
+│   ├── analyze.py              # CLI main() (argümanlar → pipeline → rapor)
+│   │
+│   ├── detect/                 # Faz 1 — dilimleme
+│   │   ├── metadata.py         # 1.1 — JSON/XML/Unity .meta okuma
+│   │   ├── blocks.py           # 1.2 — bağımsız blok ayırma (connected component)
+│   │   └── grid/               # 1.3 — grid tespiti (alt modüllere bölündü)
+│   │       ├── base.py         # GridDetectionResult + aday hücre boyutları
+│   │       ├── detector.py     # detect_grid + grid_reliability (kanıt tabanlı)
+│   │       ├── consensus.py    # global tile boyutu konsensüsü
+│   │       ├── frame.py        # sabit hücreli frame/animasyon grid'i
+│   │       └── slice.py        # slice_grid, is_empty_tile, find_transparent_bands
+│   │
+│   ├── classify/               # Faz 2 — sınıflandırma
+│   │   ├── classifier.py       # tip tespiti + isimlendirme + Faz 3 hook
+│   │   └── patterns.py         # bilinen tileset kalıpları (9/16/47 tile)
+│   │
+│   └── phase3/                 # Faz 3 — belirsizlik çözümü
+│       ├── io.py               # atomik yazma, güvenli rename, idempotency
+│       ├── ollama.py           # Ollama HTTP istemcisi + JSON ayrıştırma
+│       ├── contact_sheet.py    # numaralı contact sheet üretimi
+│       ├── resolve.py          # ana Faz 3 mantığı + CLI main
+│       └── apply_answers.py    # manuel cevapları geri besleme + CLI main
+│
 ├── tests/
-│   ├── test_pipeline.py # 7 sentetik Faz 1-2 senaryosu
-│   └── test_phase3.py   # 7 Faz 3 senaryosu
+│   ├── test_pipeline.py        # 7 sentetik Faz 1-2 senaryosu (pytest uyumlu)
+│   └── test_phase3.py          # 7 Faz 3 senaryosu (pytest uyumlu)
 └── assets/
-    ├── input/           # kaynak sprite sheet'ler
-    └── output/          # analiz sonuçları
+    ├── input/                  # kaynak sprite sheet'ler
+    └── output/                 # analiz sonuçları
 ```
 
-### `grid_detector.py` içindeki başlıca fonksiyonlar
+### `tilescribe/detect/grid/` içindeki başlıca fonksiyonlar
 
-| Fonksiyon | Görev |
-|-----------|-------|
-| `detect_frame_grid` | Sabit hücreli frame/animasyon grid'i (tüm-görsel) |
-| `detect_grid` | Ölçekten bağımsız, kanıta dayalı blok grid tespiti |
-| `compute_grid_consensus` | Sheet-geneli ortak tile boyutu (toleranslı oylama + pattern tie-break) |
-| `grid_from_tile_size` | Bloğa konsensüs boyutuyla grid kurar (uymazsa None) |
-| `consensus_reliability` | Konsensüs kanalının orantılı güvenilirlik katkısı |
-| `grid_reliability` | Grid'in "gerçek grid" olma güvenilirliği (0-1) |
-| `grid_occupied_count` | Dolu hücre sayısı (tek-sprite guard'ı) |
-| `slice_grid` | Grid'e göre tile kesme (şeffaf dolguyla kenar koruması) |
-| `_candidate_cell_sizes` | Standart + bölen tabanlı aday boyut üretimi |
-| `_grid_energy_ratio` | Gradyan-enerjinin sınırlarda toplanma oranı |
+Dış çağıranlar `from tilescribe.detect.grid import ...` ile erişir (public API
+`grid/__init__.py`'de yeniden ihraç edilir).
+
+| Fonksiyon | Modül | Görev |
+|-----------|-------|-------|
+| `detect_frame_grid` | frame | Sabit hücreli frame/animasyon grid'i (tüm-görsel) |
+| `detect_grid` | detector | Ölçekten bağımsız, kanıta dayalı blok grid tespiti |
+| `grid_reliability` | detector | Grid'in "gerçek grid" olma güvenilirliği (0-1) |
+| `compute_grid_consensus` | consensus | Sheet-geneli ortak tile boyutu (toleranslı oylama + pattern tie-break) |
+| `grid_from_tile_size` | consensus | Bloğa konsensüs boyutuyla grid kurar (uymazsa None) |
+| `consensus_reliability` | consensus | Konsensüs kanalının orantılı güvenilirlik katkısı |
+| `grid_occupied_count` | frame | Dolu hücre sayısı (tek-sprite guard'ı) |
+| `slice_grid` | slice | Grid'e göre tile kesme (şeffaf dolguyla kenar koruması) |
+| `candidate_cell_sizes` | base | Standart + bölen tabanlı aday boyut üretimi |
 
 ---
 
 ## Test
+
+Önerilen (pytest — geliştirme bağımlılıklarıyla):
+
+```bash
+pip install -e ".[dev]"          # paketi + pytest/ruff kurar
+pytest                           # tüm Faz 1-2 ve Faz 3 senaryoları
+```
+
+Bağımlılık kurmadan, doğrudan script olarak da çalıştırılabilir:
 
 ```bash
 python tests/test_pipeline.py    # Faz 1-2

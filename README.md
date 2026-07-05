@@ -51,8 +51,12 @@ Bir sprite sheet verildiğinde, ilk başarılı olan yol kazanacak şekilde sır
      grupları birbirinden ayrılır.
    - **Grid tespiti** (`detect_grid`) → her blok için kanıta dayalı, ölçekten
      bağımsız tile boyutu.
-   - **Güvenilirlik kapısı** → grid kanıtı zayıfsa blok tek sprite olarak
-     çıkarılır (dilimlenmez).
+   - **Global grid konsensüsü** (`compute_grid_consensus`) → aynı sheet'teki tüm
+     adaların ortak tile boyutunu çıkarır; gutter'sız terrain adaları tek başına
+     zayıf kanıt verse de, hepsinin ortak bir boyutun katı olması güçlü bir
+     kanıttır.
+   - **Güvenilirlik kapısı** → grid kanıtı (gutter / kenar-enerji / **global
+     konsensüs**) zayıfsa blok tek sprite olarak çıkarılır (dilimlenmez).
 4. **Sınıflandırma** — Blok `animation` / `tileset` / `tek_sprite` / `belirsiz`
    olarak etiketlenir; her tip farklı isimlendirilir.
 5. **İsimlendirme**
@@ -128,9 +132,10 @@ Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bul
 ### 4. Güvenilirlik kapısı — tek sprite koruması
 
 Grid tespiti bir boyut bulsa bile, bunun **gerçek bir grid** olduğuna dair
-güvenilir kanıt aranır (`grid_reliability` = max(gutter kanıtı, gradyan-enerji
-oranı)). Aşağıdaki durumların herhangi biri varsa blok **dilimlenmez**, içeriğe
-kırpılmış tek sprite olarak kaydedilir:
+güvenilir kanıt aranır. Güvenilirlik **üç kanalın en büyüğüdür**:
+`max(gutter kanıtı, gradyan-enerji oranı, global konsensüs)` (bkz. bölüm 5).
+Aşağıdaki durumların herhangi biri varsa blok **dilimlenmez**, içeriğe kırpılmış
+tek sprite olarak kaydedilir:
 
 - grid belirsiz (net bölünme yok),
 - tek hücre (zaten bölünme yok),
@@ -139,12 +144,48 @@ kırpılmış tek sprite olarak kaydedilir:
 
 Eşik, gerçek veriyle kalibre edildi: ölçümlerde gerçek tek sprite'lar (bina,
 ikon, buton, dekor) ≤ 0.71, parça-sabit gerçek grid'ler ~1.0 puan aldı; 0.8
-ikisini net ayırır. **Bilinçli davranış:** gutter'sız (kenar-kenara) terrain
-tileset'leri de bu kapıdan tek sprite olarak geçer — çünkü metadata/isim ipucu
-olmadan tile boyutları güvenilir biçimde çıkarılamaz; çöp üretmek yerine sprite
-bütün bırakılır.
+ikisini net ayırır. **Bilinçli davranış:** *tek başına duran* gutter'sız terrain
+sheet'i (tek büyük ada, referans yok) hâlâ tek sprite olarak geçer — çünkü boyut
+belirsizdir; ama çok-adalı terrain sheet'leri artık global konsensüs kanalıyla
+dilimlenir (bölüm 5).
 
-### 5. Sınıflandırma (`classifier.py`)
+### 5. Global grid konsensüsü (`compute_grid_consensus`)
+
+Gutter'sız (kenar-kenara) terrain tileset'leri tek tek bakıldığında güvenilirlik
+kapısından geçemez: çim sürekli olduğu için gradyan enerjisi sınırlarda
+toplanmaz ve gutter yoktur. Ama bu sheet'ler connected-component ile birden çok
+**adaya** bölünür (ör. 3×3, 1×3, 1×1 terrain blokları) ve bu adaların hepsi
+**ortak bir tile boyutunun (T) tam katıdır**. Bu "boyutsal konsensüs" başlı
+başına güçlü, üçüncü bir kanıt kanalıdır.
+
+1. **Ham GCD değil, toleranslı oylama.** Connected-component kırpması ada
+   kenarından 1-2 px alır (192 yerine 190/191 çıkar), bu yüzden ham GCD anında
+   1'e çöker. Onun yerine aday tile boyutları (`_candidate_cell_sizes`) tek tek
+   denenir; her T için kaç adanın T'nin katına **tolerans içinde** oturduğu
+   sayılır (`detect_grid`'deki `tol = max(3, T//8)` mantığı).
+2. **Kabul kapıları:** en az **3 ada**, adaların **≥ %75'i** T'ye uymalı.
+3. **Karar:** tekil en yüksek uyum oranını veren T seçilir (kesin). Örn. karışık
+   terrain sheet'te 64px'lik adalar T=128'i eler → T=64 tek başına 1.0 alır.
+4. **Belirsizlik (uniform-blok):** tüm adalar aynı boyuttaysa 64/96/192 gibi
+   birçok T eşit derecede geçerlidir — boyuttan çözülemez. Bu durumda **boyutsal
+   pattern tie-break** devreye girer: T ile dilimlenince bilinen bir kalıba
+   (3×3/4×4/7×7) oturan T yeğlenir. O da ayırt edemezse konsensüs `belirsiz`
+   sayılır; blok bütün kalır ama `konsensus_belirsiz` statüsüyle işaretlenip Faz
+   3 kuyruğuna eklenir (sessizce kaybolmaz — isim-ipucu/metadata devralabilir).
+5. **Orantılı güven:** konsensüs kanalının güvenilirliği sabit değil, güce
+   orantılıdır (`consensus_reliability`): 8/8 ada → ~0.85, eşik sınırındaki 6/8
+   → ~0.80. Böylece "ezici" ve "zar zor geçen" konsensüs raporda ayrışır.
+
+Kesin konsensüste her ada, T boyutlu grid'le dilimlenir; rapora
+`consensus_sliced_blocks` altında hangi blokların konsensüs yoluyla kesildiği
+(T, ada uyumu, güven) işlenir.
+
+> **Kalan sınır (bilinçli):** 3+ *dolu* sprite tesadüfen aynı T-katı boyutlarda
+> olursa yanlış dilimlenebilir. Belirsizlik kapısı çoğunu yakalar; tam kapatan
+> yapısal doluluk/bağlanırlık doğrulaması (özellikle 47-blob köşe imzası) sonraki
+> tura bırakıldı.
+
+### 6. Sınıflandırma (`classifier.py`)
 
 Grid şekli, dosya adı ipuçları, siluet-merkezi tutarlılığı ve komşu hücre
 bağlanırlığı sinyalleriyle blok tipini belirler:
@@ -156,7 +197,7 @@ bağlanırlığı sinyalleriyle blok tipini belirler:
   bağlıysa kalıp uygulanır; sadece boyut uyuyor diye zorlanmaz.
 - **Tek sprite / belirsiz** — yukarıdakiler yoksa.
 
-### 6. İsimlendirme ve kalıp kütüphanesi (`pattern_library.py`)
+### 7. İsimlendirme ve kalıp kütüphanesi (`pattern_library.py`)
 
 Bilinen tileset kalıpları boyut + hücre pozisyonuna göre semantik etiket verir:
 
@@ -245,6 +286,8 @@ alanları da bulunur.
 | Frame-grid animasyon frame'i | ~0.9 | Sabit hücreli, containment doğrulandı |
 | Tek sprite (dilimlenmedi) | 0.9 | Güvenilir grid kanıtı yok, bütün çıkarıldı |
 | Bilinen kalıba tam eşleşti | 0.9 | `top_left_corner` gibi semantik isim |
+| Global konsensüs ile dilimlendi | ~0.85 | Sheet-geneli ortak tile boyutu (bkz. bölüm 5) |
+| Konsensüs belirsiz (uniform-blok) | 0.9 | `konsensus_belirsiz`, bütün bırakıldı + Faz 3 |
 | Grid bulundu, kalıp bilinmiyor | ~0.5 | `bilinmeyen_kalip`, Faz 3'e devredildi |
 | Grid/tip belirsiz | ~0.2 | `belirsiz`, Faz 3'e devredildi |
 
@@ -257,7 +300,7 @@ tilescribe/
 ├── analyze.py           # CLI giriş noktası, pipeline orkestrasyonu + tek-sprite yolu
 ├── metadata_reader.py   # Faz 1.1 — JSON/XML/Unity .meta okuma
 ├── block_splitter.py    # Faz 1.2 — bağımsız blok ayırma (connected component)
-├── grid_detector.py     # Faz 1.3 — frame-grid + ölçek-bağımsız grid + güvenilirlik
+├── grid_detector.py     # Faz 1.3 — frame-grid + ölçek-bağımsız grid + global konsensüs + güvenilirlik
 ├── pattern_library.py   # Faz 2.2b — bilinen tileset kalıpları (9/16/47 tile)
 ├── classifier.py        # Faz 2 — tip tespiti, isimlendirme, Faz 3 hook (dolu)
 ├── image_utils.py       # Ortak: içerik/arka-plan maskesi, min 8x8 kuralı
@@ -268,7 +311,7 @@ tilescribe/
 ├── apply_cloud_answers.py # Faz 3 — manuel cevapları geri besleme
 ├── requirements.txt
 ├── tests/
-│   ├── test_pipeline.py # 6 sentetik Faz 1-2 senaryosu
+│   ├── test_pipeline.py # 7 sentetik Faz 1-2 senaryosu
 │   └── test_phase3.py   # 7 Faz 3 senaryosu
 └── assets/
     ├── input/           # kaynak sprite sheet'ler
@@ -281,6 +324,9 @@ tilescribe/
 |-----------|-------|
 | `detect_frame_grid` | Sabit hücreli frame/animasyon grid'i (tüm-görsel) |
 | `detect_grid` | Ölçekten bağımsız, kanıta dayalı blok grid tespiti |
+| `compute_grid_consensus` | Sheet-geneli ortak tile boyutu (toleranslı oylama + pattern tie-break) |
+| `grid_from_tile_size` | Bloğa konsensüs boyutuyla grid kurar (uymazsa None) |
+| `consensus_reliability` | Konsensüs kanalının orantılı güvenilirlik katkısı |
 | `grid_reliability` | Grid'in "gerçek grid" olma güvenilirliği (0-1) |
 | `grid_occupied_count` | Dolu hücre sayısı (tek-sprite guard'ı) |
 | `slice_grid` | Grid'e göre tile kesme (şeffaf dolguyla kenar koruması) |
@@ -296,7 +342,7 @@ python tests/test_pipeline.py    # Faz 1-2
 python tests/test_phase3.py      # Faz 3
 ```
 
-`test_pipeline.py` sentetik görsellerle 6 senaryoyu doğrular:
+`test_pipeline.py` sentetik görsellerle 7 senaryoyu doğrular:
 
 1. 3×3 (9 tile) basit blob — net eşleşme, yüksek güven
 2. 16×16 tile + 1px padding — grid kayması olmamalı
@@ -304,6 +350,8 @@ python tests/test_phase3.py      # Faz 3
 4. Yatay animasyon şeridi — sıralı isimlendirme, kalıba zorlanmamalı
 5. Bilinmeyen 5×7 grid — zorla kalıba uydurulmamalı, düşük güvenle işaretlenmeli
 6. Alt klasör yapısının çıktıda korunması
+7. Global grid konsensüsü — CC kırpmalı ada boyutlarından doğru T (64) bulunmalı,
+   uniform-blok belirsizliği 192'ye çökmemeli, <3 ada konsensüs vermemeli
 
 ---
 
@@ -361,8 +409,10 @@ Faz 1-2: okur, dilimler, kesin kurallarla isimlendirir, gerisini dürüstçe
 Piksel geometrisiyle güvenilir çözülemeyen, **metadata/isim ipucu** gerektiren
 durumlar (bilinçli olarak tek sprite bırakılır):
 
-- **Gutter'sız (kenar-kenara) terrain tileset'leri** — doğru tile boyutu ancak
-  metadata veya klasör/isim ipucuyla (ör. "Terrain" → 64px) güvenilir bulunur.
+- **Tek-adalı gutter'sız terrain sheet'leri** — çok-adalı terrain sheet'leri
+  artık global konsensüsle (bölüm 5) dilimlenir; ama tek büyük ada / uniform blok
+  gibi referanssız durumlarda boyut belirsizdir ve `konsensus_belirsiz` olarak
+  metadata/isim ipucuna (ör. "Terrain" → 64px) veya Faz 3'e bırakılır.
 - **UI 9-slice / 3-slice** — şu an bölünmez (tek sprite); istenirse `_9Slides`
   gibi isim ipucuyla eklenebilir.
 - **Bitişik (gutter'sız) animasyon şeritleri** — frame'ler birbirine değiyorsa

@@ -32,9 +32,13 @@ from classifier import (
     derive_base_name,
 )
 from grid_detector import (
+    GridConsensus,
     _find_transparent_bands,
+    compute_grid_consensus,
+    consensus_reliability,
     detect_frame_grid,
     detect_grid,
+    grid_from_tile_size,
     grid_occupied_count,
     grid_reliability,
     is_empty_tile,
@@ -292,10 +296,28 @@ def _process_blind(
     sheet_h, sheet_w = arr.shape[:2]
     position_hints = _build_position_hints(blocks, sheet_w, sheet_h)
 
+    # Sheet-seviyesi global konsensüs: gutter'sız terrain adaları tek tek zayıf
+    # kanıt verse de, tüm adaların ortak tile boyutunun katları olması güçlü bir
+    # kanıttır. Blok döngüsünden önce bir kez hesaplanıp her bloğa geçirilir.
+    consensus: GridConsensus | None = None
+    if not use_full_image and len(blocks) >= 3:
+        island_sizes = [(b.width, b.height) for b in blocks]
+        consensus = compute_grid_consensus(island_sizes, sheet_w, sheet_h)
+        report["grid_consensus"] = {
+            "tile_size": consensus.tile_size,
+            "fit_ratio": round(consensus.fit_ratio, 3),
+            "fit_count": consensus.fit_count,
+            "total_islands": consensus.total_islands,
+            "decisive": consensus.decisive,
+            "pattern_confirmed": consensus.pattern_confirmed,
+            "status": consensus.status,
+        }
+
     for block_index, block in enumerate(blocks):
         hint = position_hints[block_index]
         block_entry = _process_block(
-            block, block_index, source_path, tiles_dir, report, sheet_bg, hint
+            block, block_index, source_path, tiles_dir, report, sheet_bg, hint,
+            consensus=consensus,
         )
         report["blocks"].append(block_entry)
 
@@ -352,12 +374,18 @@ def _process_block(
     bg_color=None,
     position_hint: str | None = None,
     precomputed_grid=None,
+    consensus: GridConsensus | None = None,
 ) -> dict:
     """Tek bağımsız bloğu grid tespiti + Faz 2 sınıflandırmasından geçir.
 
     precomputed_grid verilirse (sabit hücreli frame-grid yolu) grid tespiti
     atlanır ve blok doğrudan verilen grid ile dilimlenip animasyon olarak
     sınıflandırılır.
+
+    consensus verilirse (sheet-geneli ortak tile boyutu) tek-sprite kararına
+    üçüncü bir kanıt kanalı eklenir: kesin konsensüste blok, konsensüs boyutuyla
+    dilimlenir; belirsiz konsensüste blok bütün kalır ama konsensus_belirsiz
+    statüsüyle işaretlenir (sessizce kaybolmasın).
     """
     pixels = block.pixels
 
@@ -366,23 +394,56 @@ def _process_block(
         grid = precomputed_grid
     else:
         grid = detect_grid(pixels, bg_color=bg_color)
+
+        # Sheet konsensüsü kesinse ve blok konsensüs boyutuna uyuyorsa, o grid'i
+        # benimse (gutter'sız terrain adaları tek başına zayıf kanıt verir).
+        consensus_channel = 0.0
+        if consensus is not None and consensus.status == "ok" and consensus.decisive:
+            cons_grid = grid_from_tile_size(pixels, consensus.tile_size)
+            if cons_grid is not None:
+                grid = cons_grid
+                consensus_channel = consensus_reliability(grid, consensus)
+
         # Tek sprite kararı: bir bloğu dilimlemek için POZİTİF kanıt şart.
         # Aşağıdaki durumlarda blok parçalanmaz, içeriğe kırpılmış tek sprite
         # olarak kaydedilir (UI, bina, ikon, dekor, tek karakter vb.):
         #   - grid belirsiz (net bir bölünme yok),
         #   - tek hücre (zaten bölünme yok),
-        #   - grid bulundu ama gerçek grid kanıtı (gutter / sınır-enerjisi) zayıf.
+        #   - grid bulundu ama gerçek grid kanıtı (gutter / sınır-enerjisi /
+        #     global konsensüs) zayıf.
         # Böylece "kanıtsız dilimleme → çöp tile" yerine sprite bütün kalır.
+        reliability = max(grid_reliability(pixels, grid, bg_color), consensus_channel)
         is_single = (
             grid.status != "ok"
             or grid.rows * grid.cols <= 1
             or grid_occupied_count(pixels, grid, bg_color) < 2
-            or grid_reliability(pixels, grid, bg_color) < _GRID_RELIABILITY_FLOOR
+            or reliability < _GRID_RELIABILITY_FLOOR
         )
         if is_single:
+            # Konsensüs belirsizse (uniform-blok, boyuttan çözülemiyor) ve blok bu
+            # boyuta oturabiliyorsa ayrı statüyle işaretle: sıradan tek_sprite'la
+            # karışmasın, isim-ipucu/metadata/Faz 3 hedefli devralabilsin.
+            consensus_uncertain = (
+                consensus is not None
+                and consensus.status == "belirsiz"
+                and grid_from_tile_size(pixels, consensus.tile_size) is not None
+            )
             return _single_sprite_entry(
                 block, block_index, source_path, tiles_dir, report,
                 bg_color, position_hint,
+                consensus_uncertain=consensus_uncertain,
+            )
+        # Konsensüs yoluyla dilimlendiğini rapora işle (izlenebilirlik).
+        if consensus_channel >= _GRID_RELIABILITY_FLOOR:
+            report.setdefault("consensus_sliced_blocks", []).append(
+                {
+                    "block_id": block.block_id,
+                    "tile_size": consensus.tile_size,
+                    "rows": grid.rows,
+                    "cols": grid.cols,
+                    "reliability": round(consensus_channel, 3),
+                    "fit": f"{consensus.fit_count}/{consensus.total_islands}",
+                }
             )
 
     block_entry: dict = {
@@ -486,11 +547,17 @@ def _single_sprite_entry(
     report: dict,
     bg_color=None,
     position_hint: str | None = None,
+    consensus_uncertain: bool = False,
 ) -> dict:
     """Bloğu dilimlemeden tek bir sprite olarak kaydet (içeriğe kırpılmış).
 
     Güvenilir grid kanıtı olmayan bloklar (UI elemanları, binalar, ikonlar,
     dekor, tek karakter sprite'ları) parçalanmaz — bütün olarak çıkarılır.
+
+    consensus_uncertain=True ise: sheet konsensüsü bir tile boyutu öneriyor ama
+    boyuttan kesin karar verilemiyor (uniform-blok belirsizliği). Blok yine
+    bütün kalır ama konsensus_belirsiz statüsüyle işaretlenir ve Faz 3 kuyruğuna
+    eklenir; böylece isim-ipucu/metadata yolu hedefli olarak devralabilir.
     """
     pixels = block.pixels
     mask = content_mask(pixels, bg_color)
@@ -506,6 +573,22 @@ def _single_sprite_entry(
     name = f"{base_name}.png"
     Image.fromarray(crop, "RGBA").save(tiles_dir / name)
 
+    sheet_type = "konsensus_belirsiz" if consensus_uncertain else SheetType.SINGLE.value
+    semantic_tag = "konsensus_belirsiz" if consensus_uncertain else "single_sprite"
+    status = (
+        NamingStatus.UNCERTAIN.value if consensus_uncertain else NamingStatus.NAMED.value
+    )
+
+    if consensus_uncertain:
+        report["uncertain_for_phase3"].append(
+            {
+                "reason": "konsensus_belirsiz",
+                "tile": name,
+                "block_id": block.block_id,
+                "source": str(source_path),
+            }
+        )
+
     return {
         "block_id": block.block_id,
         "bbox": {"x": block.x, "y": block.y, "width": block.width, "height": block.height},
@@ -518,7 +601,7 @@ def _single_sprite_entry(
             "confidence": 0.9,
             "status": "ok",
         },
-        "sheet_type": SheetType.SINGLE.value,
+        "sheet_type": sheet_type,
         "sheet_type_confidence": 0.9,
         "pattern": None,
         "tiles": [
@@ -527,8 +610,8 @@ def _single_sprite_entry(
                 "row": 0,
                 "col": 0,
                 "confidence": 0.9,
-                "status": NamingStatus.NAMED.value,
-                "semantic_tag": "single_sprite",
+                "status": status,
+                "semantic_tag": semantic_tag,
             }
         ],
     }
@@ -672,6 +755,19 @@ def _render_batch_markdown_report(batch: dict) -> str:
             f"{s.get('uncertain_tiles', 0)} belirsiz, "
             f"Faz 3 kuyruğu: {s.get('phase3_queue_size', 0)}"
         )
+        cons = sheet.get("grid_consensus")
+        if cons and cons.get("status") == "ok" and cons.get("decisive"):
+            sliced = len(sheet.get("consensus_sliced_blocks", []))
+            lines.append(
+                f"- Global konsensüs: {cons['tile_size']}px "
+                f"({cons['fit_count']}/{cons['total_islands']} ada) → "
+                f"{sliced} blok konsensüs yoluyla dilimlendi"
+            )
+        elif cons and cons.get("status") == "belirsiz":
+            lines.append(
+                f"- Global konsensüs belirsiz (öneri {cons['tile_size']}px, "
+                f"boyuttan çözülemedi) → bloklar `konsensus_belirsiz` işaretli"
+            )
         lines.append("")
 
         for block in sheet.get("blocks", []):

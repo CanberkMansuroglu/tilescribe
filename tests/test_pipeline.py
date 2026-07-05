@@ -217,6 +217,37 @@ def run_tests() -> int:
         if len(unknown) < 30:
             failures.append(f"S5: bilinmeyen_kalip count={len(unknown)}")
 
+        # --- Senaryo 7: global konsensüs (gutter'sız terrain adaları) ---
+        from grid_detector import compute_grid_consensus, grid_from_tile_size
+
+        # Gerçek Tilemap_Flat ada boyutları: 64px tile, CC kırpması ±1-2px.
+        # Ham GCD 1'e çöker; toleranslı konsensüs T=64 bulmalı.
+        flat_islands = [
+            (192, 192), (64, 191), (190, 189), (62, 188),
+            (191, 64), (63, 63), (188, 61), (59, 60),
+        ]
+        c = compute_grid_consensus(flat_islands, 640, 256)
+        if c.tile_size != 64 or c.status != "ok" or not c.decisive:
+            failures.append(f"S7: karışık konsensüs={c} beklenen T=64 ok decisive")
+        if c.fit_count != 8 or not c.pattern_confirmed:
+            failures.append(f"S7: fit={c.fit_count}/8 pattern={c.pattern_confirmed}")
+
+        # 192x192 blok, T=64 ile 3x3 grid vermeli
+        g = grid_from_tile_size(np.zeros((192, 192, 4), dtype=np.uint8), 64)
+        if g is None or (g.rows, g.cols) != (3, 3):
+            failures.append(f"S7: grid_from_tile_size={g} beklenen 3x3")
+
+        # Uniform-192 sheet: 64/96/192 eşit geçerli → decisive olsa da (pattern
+        # 3x3'ü seçer) en azından T büyük tekil sprite'a (192) çökmemeli.
+        uni = compute_grid_consensus([(192, 192)] * 4, 384, 384)
+        if uni.tile_size not in (64, 48):
+            failures.append(f"S7: uniform konsensüs T={uni.tile_size} (192'ye çökmemeli)")
+
+        # <3 ada: konsensüs yok
+        none_c = compute_grid_consensus([(100, 100), (50, 50)], 200, 200)
+        if none_c.status != "yok":
+            failures.append(f"S7: 2 ada status={none_c.status} beklenen yok")
+
         write_batch_report(output, all_reports, fixtures)
         if not (output / "rapor.json").exists():
             failures.append("Kök rapor.json eksik")
@@ -275,7 +306,7 @@ def run_tests() -> int:
             print(f"  - {f}")
         return 1
 
-    print("Tüm 6 senaryo geçti ✓")
+    print("Tüm 7 senaryo geçti ✓")
     return 0
 
 

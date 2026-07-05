@@ -20,16 +20,16 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from tilescribe.phase3.contact_sheet import TileCell, build_contact_sheet
+from tilescribe.refine.contact_sheet import TileCell, build_contact_sheet
 from tilescribe.naming import build_new_name, sanitize_label
-from tilescribe.phase3.ollama import (
+from tilescribe.refine.ollama import (
     DEFAULT_HOST,
     DEFAULT_MODEL,
     OllamaClient,
     OllamaUnavailableError,
     parse_label_json,
 )
-from tilescribe.phase3.io import (
+from tilescribe.refine.io import (
     append_change_log,
     atomic_write_json,
     is_uncertain_tile,

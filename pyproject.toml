@@ -23,8 +23,9 @@ dev = [
 
 [project.scripts]
 tilescribe = "tilescribe.analyze:main"
-tilescribe-resolve = "tilescribe.phase3.resolve:main"
-tilescribe-apply = "tilescribe.phase3.apply_answers:main"
+tilescribe-resolve = "tilescribe.refine.resolve:main"
+tilescribe-apply = "tilescribe.refine.apply_answers:main"
+tilescribe-adjacency = "tilescribe.adjacency.extract:main"
 
 [tool.setuptools.packages.find]
 include = ["tilescribe*"]

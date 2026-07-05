@@ -85,7 +85,34 @@ CONSENSUS_MIN_ISLAND_DIM = 16
 PATTERN_CONNECTIVITY_THRESHOLD = 0.5
 
 
-# --- Faz 3 (phase3_io / resolve_uncertain) ---------------------------------
+# --- Faz 3 (refine/io / resolve_uncertain) ---------------------------------
 
 # confidence bu eşiğin ALTINDA olan tile'lar belirsiz sayılır (plan gereği).
 UNCERTAIN_THRESHOLD = 0.6
+
+
+# --- Faz 4 (komşuluk/adjacency çıkarımı) -----------------------------------
+
+# Kanal güven skorları (adjacency kural kaynaklarına göre). Öncelik sırası da
+# bu büyüklüğe paraleldir: pattern > example > edge.
+ADJ_CONF_PATTERN = 0.95  # Kanal 1 — kalıptan tanımsal türetme (kesin)
+ADJ_CONF_EXAMPLE = 0.9   # Kanal 2 — örnek haritadan gözlem
+ADJ_CONF_EDGE = 0.7      # Kanal 3 — toleranslı kenar imzası
+# Simetrik/düşük-varyanslı kenardan üretilen kurala uygulanan cezalı güven
+# (düz dolgu tile'ı her şeyle eşleşme eğilimindedir — bkz. Kanal 3c).
+ADJ_CONF_EDGE_LOW_VARIANCE = 0.5
+
+# Kanal 3 kenar-benzerliği eşiği KALİBRE edilir; kalibrasyon verisi yoksa
+# (hiç kalıp eşleşmediyse) bu muhafazakâr varsayılan kullanılır + rapora uyarı.
+ADJ_EDGE_DEFAULT_THRESHOLD = 0.83
+# Kalibre edilen eşik bu aralığa sıkıştırılır (aşırı gevşek/sıkı eşiği önler).
+ADJ_EDGE_THRESHOLD_MIN = 0.55
+ADJ_EDGE_THRESHOLD_MAX = 0.95
+
+# Bir kenar "düşük varyanslı" (tek renge yakın) sayılırsa (edge_variance <),
+# o kenardan üretilen kurala güven cezası uygulanır ve low_variance_edge işaretlenir.
+ADJ_LOW_VARIANCE_THRESHOLD = 0.06
+
+# Kanal 2 (örnek harita) hücre eşleme toleransı: tam piksel-hash bulunamazsa
+# en yakın tile bu benzerlik eşiğinin üstündeyse eşleşme sayılır, altındaysa atlanır.
+ADJ_EXAMPLE_MATCH_THRESHOLD = 0.9

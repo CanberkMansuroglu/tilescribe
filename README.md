@@ -10,9 +10,10 @@ motoruyla çözülebilir. Bu araç tam olarak bunu yapar: "önce ucuz ve kesin
 yöntem, sonra pahalı ve belirsiz yöntem" mantığıyla çalışır.
 
 > Bu depo, daha büyük bir pipeline'ın **Faz 1 (dilimleme)**,
-> **Faz 2 (kalıp tanıma + sınıflandırma)** ve **Faz 3 (belirsizleri vision
-> model + manuel cloud ile çözme)** kısımlarını içerir. Faz 4+ (WFC adjacency,
-> Unity import) için kod içinde hazır hook'lar bırakılmıştır.
+> **Faz 2 (kalıp tanıma + sınıflandırma)**, **Faz 3 (belirsizleri vision
+> model + manuel cloud ile çözme)** ve **Faz 4 (algoritma-bağımsız komşuluk/
+> adjacency çıkarımı)** kısımlarını içerir. Faz 5+ (Unity import, MCP) için kod
+> içinde hazır hook'lar bırakılmıştır.
 
 ---
 
@@ -305,8 +306,9 @@ asıl mantık pakettedir.
 ├── pyproject.toml              # paketleme, bağımlılıklar, konsol komutları, pytest/ruff
 ├── requirements.txt
 ├── analyze.py                  # ince CLI kabuğu → tilescribe.analyze:main
-├── resolve_uncertain.py        # ince CLI kabuğu → tilescribe.phase3.resolve:main
-├── apply_cloud_answers.py      # ince CLI kabuğu → tilescribe.phase3.apply_answers:main
+├── resolve_uncertain.py        # ince CLI kabuğu → tilescribe.refine.resolve:main
+├── apply_cloud_answers.py      # ince CLI kabuğu → tilescribe.refine.apply_answers:main
+├── extract_adjacency.py        # ince CLI kabuğu → tilescribe.adjacency.extract:main
 │
 ├── tilescribe/                 # ana paket
 │   ├── config.py               # TÜM kalibrasyon eşikleri (tek kaynak)
@@ -333,16 +335,23 @@ asıl mantık pakettedir.
 │   │   ├── classifier.py       # tip tespiti + isimlendirme + Faz 3 hook
 │   │   └── patterns.py         # bilinen tileset kalıpları (9/16/47 tile)
 │   │
-│   └── phase3/                 # Faz 3 — belirsizlik çözümü
-│       ├── io.py               # atomik yazma, güvenli rename, idempotency
-│       ├── ollama.py           # Ollama HTTP istemcisi + JSON ayrıştırma
-│       ├── contact_sheet.py    # numaralı contact sheet üretimi
-│       ├── resolve.py          # ana Faz 3 mantığı + CLI main
-│       └── apply_answers.py    # manuel cevapları geri besleme + CLI main
+│   ├── refine/                 # Faz 3 — belirsizlik çözümü (rafine adım)
+│   │   ├── io.py               # atomik yazma, güvenli rename, idempotency
+│   │   ├── ollama.py           # Ollama HTTP istemcisi + JSON ayrıştırma
+│   │   ├── contact_sheet.py    # numaralı contact sheet üretimi
+│   │   ├── resolve.py          # ana Faz 3 mantığı + CLI main
+│   │   └── apply_answers.py    # manuel cevapları geri besleme + CLI main
+│   │
+│   └── adjacency/              # Faz 4 — komşuluk (adjacency) çıkarımı
+│       ├── edges.py            # kenar imzası/varyans/hash + toleranslı benzerlik
+│       ├── channels.py         # 3 kanıt kanalı (pattern/example/edge)
+│       ├── calibrate.py        # kenar eşiği kalibrasyonu
+│       └── extract.py          # orkestrasyon + şema/çelişki + CLI main
 │
 ├── tests/
 │   ├── test_pipeline.py        # 7 sentetik Faz 1-2 senaryosu (pytest uyumlu)
-│   └── test_phase3.py          # 7 Faz 3 senaryosu (pytest uyumlu)
+│   ├── test_refine.py          # 7 Faz 3 senaryosu (pytest uyumlu)
+│   └── test_adjacency.py       # 8 Faz 4 senaryosu (pytest uyumlu)
 └── assets/
     ├── input/                  # kaynak sprite sheet'ler
     └── output/                 # analiz sonuçları
@@ -380,7 +389,8 @@ Bağımlılık kurmadan, doğrudan script olarak da çalıştırılabilir:
 
 ```bash
 python tests/test_pipeline.py    # Faz 1-2
-python tests/test_phase3.py      # Faz 3
+python tests/test_refine.py      # Faz 3
+python tests/test_adjacency.py   # Faz 4
 ```
 
 `test_pipeline.py` sentetik görsellerle 7 senaryoyu doğrular:
@@ -462,5 +472,50 @@ durumlar (bilinçli olarak tek sprite bırakılır):
 Ayrıca henüz yapılmayanlar:
 
 - Otomatik cloud API çağrısı (Anthropic/OpenAI) — cloud adımı manuel
-- Unity'ye import, MCP tool çağrısı
-- WFC adjacency / komşuluk çıkarımı (Faz 4-5)
+- Unity'ye import, MCP tool çağrısı (Faz 5)
+- Hedef-format exporter'ları (Unity RuleTile, mxgmn XML, TilePalette) — Faz 4'ün
+  ürettiği kanonik `adjacency.json`'dan ayrı, küçük exporter script'leri olacak
+
+---
+
+## Faz 4 — Komşuluk (adjacency) çıkarımı
+
+Faz 1-3'ün ürettiği isimlendirilmiş tile'lardan, "hangi tile hangi tile'ın hangi
+yönünde durabilir" bilgisini otomatik çıkaran, **algoritma-bağımsız** kanonik bir
+`adjacency.json` üretir. Bu araç bir harita ÜRETİCİ değil, VERİ ÇIKARICI'dır:
+hangi üretim algoritması (cellular automata, kural-tabanlı yerleştirici, WFC, ...)
+tüketirse tüketsin işe yarayacak yapılandırılmış komşuluk + tile-özellik verisi
+üretmekte biter. Faz 1-3 akışını BOZMAZ — bağımsız, ek bir adımdır.
+
+Üç kanıt kanalı, öncelik sırasıyla birleştirilir (yüksek öncelikli kanalın kararı
+geçerli):
+
+1. **Kalıptan tanımsal türetme (0.95)** — kalıbın kendisi komşuluğu tanımlar.
+   9-tile için içsel kenar tipi tablosu; 16-Wang için tile adındaki 4-bit maskeden
+   hesap (tablo yok).
+2. **Örnek haritadan gözlem (0.90)** — `--example` verilirse: örnek harita tile
+   boyutuyla ızgaralanır, fiilen yan yana görülen çiftler kaydedilir.
+3. **Toleranslı kenar imzası (0.70 / cezalı 0.50)** — kalıpsız/örneksiz tile'lar
+   için. Kenar-benzerlik eşiği kalıp verisiyle **kalibre edilir**; tam eşitlik
+   YASAK (kontur/dithering toleransı); düz-renk kenar tuzağı `low_variance_edge`
+   ile işaretlenir.
+
+Kanallar çelişirse (kalıp "yasak" ama piksel "izin") çift `celiski_log.json`'a
+yazılır — sessizce yutulmayan bedava kalite kontrol. Yalnız `tileset` tipli bloklar
+işlenir; animasyon blokları atlanır (komşuluk anlamsız). Yazma atomiktir (Faz 3'ün
+`refine/io.py` altyapısı yeniden kullanılır).
+
+```bash
+# Tek bir çıktı run klasörü üzerinde çalıştır
+python extract_adjacency.py assets/output/Tilemap_Flat_20260705_054707/
+
+# Örnek harita ile (Kanal 2 devreye girer)
+python extract_adjacency.py <run> --example assets/input/demo_map.png
+
+# Her tileset bloğu için ayrı adjacency dosyası da yaz
+python extract_adjacency.py <run> --per-block
+```
+
+Çıktı şeması (`adjacency.json`) tam olarak
+[`docs/adjacency_schema.md`](docs/adjacency_schema.md)'de dokümante edilmiştir —
+ileride exporter yazacak kişinin/LLM'in tek referansı budur.

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterator
 
 # UNCERTAIN_THRESHOLD config.py'de tanımlıdır; buradan yeniden ihraç edilir
-# (resolve_uncertain `from phase3_io import UNCERTAIN_THRESHOLD` ile alır).
+# (resolve modülü `from tilescribe.refine.io import UNCERTAIN_THRESHOLD` ile alır).
 from tilescribe.config import UNCERTAIN_THRESHOLD
 
 

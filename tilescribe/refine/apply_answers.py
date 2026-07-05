@@ -16,7 +16,7 @@ import json
 import sys
 from pathlib import Path
 
-from tilescribe.phase3.io import (
+from tilescribe.refine.io import (
     append_change_log,
     is_already_resolved,
     iter_sheets,
@@ -26,7 +26,7 @@ from tilescribe.phase3.io import (
     safe_rename,
 )
 from tilescribe.naming import build_new_name, sanitize_label
-from tilescribe.phase3.resolve import CLOUD_QUEUE_DIRNAME, QUEUE_INDEX_NAME
+from tilescribe.refine.resolve import CLOUD_QUEUE_DIRNAME, QUEUE_INDEX_NAME
 
 
 def _load_answers(path: Path) -> dict[int, str]:

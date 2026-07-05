@@ -14,7 +14,6 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from tilescribe.detect.blocks import ImageBlock, merge_strip_blocks, split_into_blocks
 from tilescribe.classify.classifier import (
     BlockClassification,
     NamingStatus,
@@ -23,6 +22,7 @@ from tilescribe.classify.classifier import (
 )
 from tilescribe.config import FULL_IMAGE_MIN_CONFIDENCE, GRID_RELIABILITY_FLOOR
 from tilescribe.decisions import decide_block_grid
+from tilescribe.detect.blocks import ImageBlock, merge_strip_blocks, split_into_blocks
 from tilescribe.detect.grid import (
     GridConsensus,
     compute_grid_consensus,
@@ -32,8 +32,8 @@ from tilescribe.detect.grid import (
     is_empty_tile,
     slice_grid,
 )
-from tilescribe.image_utils import content_mask, detect_background_color
 from tilescribe.detect.metadata import MetadataResult, read_metadata
+from tilescribe.image_utils import content_mask, detect_background_color
 from tilescribe.models import (
     BBox,
     BlockReport,
@@ -256,6 +256,30 @@ def _quadrant_hint(block: ImageBlock, sheet_w: int, sheet_h: int) -> str:
     return f"{vy}_{vx}"
 
 
+# --- Kanıt zinciri raporlama filtresi --------------------------------------
+# Rapor şişmesini önlemek için (R10): yüksek güvenle dilimlenen bloklarda
+# evidences None kalır. İzlenebilirlik gereken durumlar:
+#   - dilimleme reddedildi (tek sprite / konsensus_belirsiz)
+#   - kabul edildi ama güven düşük (< 0.9)
+#   - herhangi bir veto tetiklenmiş (blocking_stage doludur)
+_EVIDENCE_REPORT_CONFIDENCE = 0.9
+
+
+def _should_report_evidences(decision) -> bool:
+    """Bu kararın kanıt zinciri rapor.json'a yazılsın mı?
+
+    Boyut ekonomisi: her bloğa evidences[] eklemek 4400+ kural içeren büyük
+    tileset'lerde MB'lara çıkabilir. Sadece "neden?" cevabına ihtiyaç duyan
+    durumlarda kanıt yaz.
+    """
+    v = decision.verdict
+    if not v.allowed:
+        return True
+    if v.blocking_stage is not None:
+        return True
+    return v.confidence < _EVIDENCE_REPORT_CONFIDENCE
+
+
 def _process_block(
     block: ImageBlock,
     block_index: int,
@@ -281,6 +305,7 @@ def _process_block(
     pixels = block.pixels
 
     # --- Faz 1 Adım 1.3: Grid tespiti + tek-sprite kararı ---
+    decision = None
     if precomputed_grid is not None:
         grid = precomputed_grid
     else:
@@ -295,6 +320,7 @@ def _process_block(
                 block, block_index, source_path, tiles_dir, report,
                 bg_color, position_hint,
                 consensus_uncertain=decision.consensus_uncertain,
+                verdict=decision.verdict,
             )
         # Konsensüs yoluyla dilimlendiğini rapora işle (izlenebilirlik).
         if decision.consensus_channel >= GRID_RELIABILITY_FLOOR and consensus is not None:
@@ -314,6 +340,13 @@ def _process_block(
         bbox=BBox(x=block.x, y=block.y, width=block.width, height=block.height),
         grid=GridInfo.from_result(grid),
     )
+
+    # Kanıt zincirini yalnız "izlenebilir" durumlarda rapora düşür: tek sprite
+    # yolu, belirsiz grid, düşük güvenle geçen dilimleme. Yüksek güvenli
+    # (confidence >= 0.9) dilimlemelerde evidences None kalır → rapor.json'un
+    # kabaca %90'ı gereksiz yere şişmez (R10 azaltması).
+    if decision is not None and _should_report_evidences(decision):
+        block_entry.grid_evidences = decision.verdict.to_dict()
 
     if grid.status == "belirsiz_grid":
         block_entry.sheet_type = "belirsiz_grid"
@@ -401,6 +434,7 @@ def _single_sprite_entry(
     bg_color=None,
     position_hint: str | None = None,
     consensus_uncertain: bool = False,
+    verdict=None,
 ) -> dict:
     """Bloğu dilimlemeden tek bir sprite olarak kaydet (içeriğe kırpılmış).
 
@@ -411,6 +445,10 @@ def _single_sprite_entry(
     boyuttan kesin karar verilemiyor (uniform-blok belirsizliği). Blok yine
     bütün kalır ama konsensus_belirsiz statüsüyle işaretlenir ve Faz 3 kuyruğuna
     eklenir; böylece isim-ipucu/metadata yolu hedefli olarak devralabilir.
+
+    verdict verilirse (`decide_block_grid` çıktısı) tam kanıt zinciri rapora
+    düşer — "neden dilimlemedi?" sorusu tek satırda cevaplanır (hangi Evidence
+    veto etti / gate'e mi takıldı).
     """
     pixels = block.pixels
     mask = content_mask(pixels, bg_color)
@@ -467,6 +505,7 @@ def _single_sprite_entry(
                 semantic_tag=semantic_tag,
             ).to_dict()
         ],
+        grid_evidences=verdict.to_dict() if verdict is not None else None,
     ).to_dict()
 
 

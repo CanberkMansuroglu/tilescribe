@@ -43,7 +43,7 @@ class GridInfo:
     status: str
 
     @classmethod
-    def from_result(cls, grid: GridDetectionResult) -> "GridInfo":
+    def from_result(cls, grid: GridDetectionResult) -> GridInfo:
         return cls(
             tile_width=grid.tile_width,
             tile_height=grid.tile_height,
@@ -114,7 +114,12 @@ class MetadataTile:
 
 @dataclass
 class BlockReport:
-    """Kör analiz/tek-sprite bloğunun rapor kaydı."""
+    """Kör analiz/tek-sprite bloğunun rapor kaydı.
+
+    `grid_evidences` opsiyoneldir: Faz 1 karar zincirinin (evaluate_chain
+    çıktısı) izlenebilirlik dökümü. Boş ise rapora eklenmez → mevcut şema
+    tam olarak korunur (additive değişiklik).
+    """
 
     block_id: int
     bbox: BBox
@@ -123,9 +128,10 @@ class BlockReport:
     sheet_type_confidence: float = 0.0
     pattern: str | None = None
     tiles: list[dict] = field(default_factory=list)
+    grid_evidences: dict | None = None
 
     def to_dict(self) -> dict:
-        return {
+        d = {
             "block_id": self.block_id,
             "bbox": self.bbox.to_dict(),
             "grid": self.grid.to_dict(),
@@ -134,6 +140,9 @@ class BlockReport:
             "pattern": self.pattern,
             "tiles": self.tiles,
         }
+        if self.grid_evidences is not None:
+            d["grid_evidences"] = self.grid_evidences
+        return d
 
 
 @dataclass

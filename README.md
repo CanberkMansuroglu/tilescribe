@@ -150,6 +150,24 @@ sheet'i (tek büyük ada, referans yok) hâlâ tek sprite olarak geçer — çü
 belirsizdir; ama çok-adalı terrain sheet'leri artık global konsensüs kanalıyla
 dilimlenir (bölüm 5).
 
+#### Kanıt zinciri (evidence chain) altyapısı
+
+Bu karar mantığı `tilescribe.evidence` paketi üzerinden yürütülür: veto rolündeki
+sezgisel guard'lar (status/size/occupied) ve güvenilirlik kanalları (reliability/
+konsensüs) tek soyutlamada (`Evidence` + `evaluate_chain`) toplanır. Amaç
+davranışı değiştirmek değil, kararın gerekçesini raporda **izlenebilir** kılmak
+ve sonraki adımlarda (otokorelasyon hipotezi, cut-line veto, SSIM kenar
+eşleştirme, WFC overlap) yeni kanıt kaynaklarının "yeni Evidence + zincire ekle"
+seviyesinde eklenmesini sağlamaktır. Karar sırası bit-eşit korunur:
+
+1. Herhangi bir `veto=True` kanıt eşiğin altındaysa → RED
+2. Aksi halde `max(CHANNEL skorları) < 0.8` ise → RED
+3. Aksi halde → ALLOW; `confidence = max(CHANNEL skorları)`
+
+Rapora yansıması `grid_evidences` alanıdır (bkz. [Rapordaki güven skorları](#rapordaki-güven-skorları)):
+yalnız "neden?" cevabına ihtiyaç olan durumlarda (dilimlenmeyen bloklar, düşük
+güvenle geçen kararlar) yazılır — yüksek güvenli dilimlemede rapor şişmez.
+
 ### 5. Global grid konsensüsü (`compute_grid_consensus`)
 
 Gutter'sız (kenar-kenara) terrain tileset'leri tek tek bakıldığında güvenilirlik
@@ -292,6 +310,32 @@ alanları da bulunur.
 | Grid bulundu, kalıp bilinmiyor | ~0.5 | `bilinmeyen_kalip`, Faz 3'e devredildi |
 | Grid/tip belirsiz | ~0.2 | `belirsiz`, Faz 3'e devredildi |
 
+### `grid_evidences` — kanıt zinciri kaydı (opsiyonel alan)
+
+Her bloğun kararı `tilescribe.evidence` altyapısıyla üretilir. "İzlenebilir"
+durumlarda (dilimlenmeyen blok, düşük güvenli karar, veto tetiği) rapora
+`grid_evidences` alanı düşer; "neden bu blok dilimlenmedi?" sorusu tek satırda
+cevaplanır:
+
+```json
+"grid_evidences": {
+  "allowed": false,
+  "confidence": 0.0,
+  "blocking_stage": "cross_check",
+  "blocking_name": "occupied_cells_min",
+  "evidences": [
+    {"stage": "cross_check", "name": "grid_status_ok",     "score": 1.0, "veto": true},
+    {"stage": "cross_check", "name": "grid_size_min",      "score": 1.0, "veto": true},
+    {"stage": "cross_check", "name": "occupied_cells_min", "score": 0.0, "veto": true},
+    {"stage": "channel",     "name": "grid_reliability",   "score": 0.42},
+    {"stage": "channel",     "name": "consensus_channel",  "score": 0.0}
+  ]
+}
+```
+
+Alan yüksek güvenle dilimlenen bloklarda **yer almaz** (mevcut şema tam olarak
+korunur — additive değişiklik). Detay için bkz. [Güvenilirlik kapısı](#4-güvenilirlik-kapısı--tek-sprite-koruması).
+
 ---
 
 ## Proje yapısı
@@ -316,10 +360,14 @@ asıl mantık pakettedir.
 │   ├── naming.py               # ortak dosya-adı / etiket üretimi
 │   ├── paths.py                # girdi/çıktı yol çözümleme
 │   ├── image_utils.py          # içerik/arka-plan maskesi, min 8x8 kuralı
-│   ├── decisions.py            # "gerçek grid mi, tek sprite mı?" saf kararı
+│   ├── decisions.py            # "gerçek grid mi, tek sprite mı?" — kanıt zinciri
 │   ├── pipeline.py             # Faz 1 & 2 orkestrasyonu (process_image)
 │   ├── report.py               # rapor kurma + özet + JSON/Markdown render
 │   ├── analyze.py              # CLI main() (argümanlar → pipeline → rapor)
+│   │
+│   ├── evidence/               # ortak kanıt zinciri altyapısı (fazlar arası)
+│   │   ├── types.py            # Evidence, ChainVerdict, EvidenceStage
+│   │   └── evaluate.py         # evaluate_chain (veto → gate; bit-eşit max())
 │   │
 │   ├── detect/                 # Faz 1 — dilimleme
 │   │   ├── metadata.py         # 1.1 — JSON/XML/Unity .meta okuma
@@ -351,7 +399,8 @@ asıl mantık pakettedir.
 ├── tests/
 │   ├── test_pipeline.py        # 7 sentetik Faz 1-2 senaryosu (pytest uyumlu)
 │   ├── test_refine.py          # 7 Faz 3 senaryosu (pytest uyumlu)
-│   └── test_adjacency.py       # 8 Faz 4 senaryosu (pytest uyumlu)
+│   ├── test_adjacency.py       # 8 Faz 4 senaryosu (pytest uyumlu)
+│   └── test_evidence_chain.py  # 15 kanıt zinciri birim + entegrasyon testi
 └── assets/
     ├── input/                  # kaynak sprite sheet'ler
     └── output/                 # analiz sonuçları

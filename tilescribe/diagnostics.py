@@ -40,6 +40,13 @@ MAX_ATTENTION = 60
 # [FLOOR - band, FLOOR) → dilimlemeye RAMAK kaldı, gözden geçirmeye değer.
 NEAR_MISS_BAND = 0.2
 
+# Near-miss bayrağı yalnız kısa kenarı bu eşiğin ÜSTÜNDE olan bloklarda gösterilir.
+# Küçük sprite'larda (ikon/dekor, ~14-49px) siluet, önemsiz bir 2-hücre bölmesinde
+# içerik kenarına denk geldiği için reliability doğası gereği 0.6-0.75'e çıkar; ama
+# bunlar neredeyse her zaman GERÇEK tek sprite'tır → near-miss gürültüdür. Kaçırılmış
+# bir grid ancak yeterince büyük bir bloğ­da olası olur; eşik oraya odaklar.
+NEAR_MISS_MIN_BLOCK_DIM = 64
+
 
 def _config_snapshot() -> dict:
     """Çıktıyı üreten kritik eşiklerin anlık görüntüsü (tekrarlanabilirlik)."""
@@ -81,6 +88,18 @@ def _block_decision(sheet: dict, block: dict) -> str:
     if grid.get("rows", 0) * grid.get("cols", 0) > 1:
         return "sliced"
     return "single_sprite"
+
+
+def _block_min_dim(block: dict) -> int:
+    """Bloğun kısa kenarı (px). bbox varsa oradan, yoksa grid tile boyutundan."""
+    bbox = block.get("bbox", {})
+    w, h = bbox.get("width"), bbox.get("height")
+    if isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0:
+        return min(w, h)
+    grid = block.get("grid", {})
+    tw = grid.get("tile_width", 0) or 0
+    th = grid.get("tile_height", tw) or tw
+    return min(tw, th) if tw and th else 0
 
 
 def _conf_bucket(conf: float) -> str:
@@ -131,6 +150,10 @@ def _attention_for_block(sheet_rel: str, sheet: dict, block: dict, decision: str
         )
         near_miss_low = GRID_RELIABILITY_FLOOR - NEAR_MISS_BAND
         if best is not None and near_miss_low <= best < GRID_RELIABILITY_FLOOR:
+            # Küçük sprite'larda near-miss gürültüdür (bkz. NEAR_MISS_MIN_BLOCK_DIM):
+            # yalnız yeterince büyük bloklarda göster (kaçırılmış grid orada olası).
+            if _block_min_dim(block) < NEAR_MISS_MIN_BLOCK_DIM:
+                return None
             base["reason"] = (
                 f"tek-sprite ama güvenilirlik sınıra yakın ({best:.2f} < "
                 f"{GRID_RELIABILITY_FLOOR}) — dilimlenmeli miydi? gözden geçir"

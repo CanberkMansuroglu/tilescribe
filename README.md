@@ -335,12 +335,20 @@ teşhis üretir (çıktı kökünde `teshis.json` + paste-dostu `teshis.md`):
 - **Slice kararı dağılımı** — `sliced` / `consensus_sliced` / `single_sprite` /
   `consensus_uncertain` / `belirsiz_grid` blok sayıları.
 - **Dilimlenen blok güveni** — min/ortalama + banda göre dağılım.
-- **Dikkat listesi** — geliştirme için en değerli kısım: **sınıra düşen kararlar**
-  (güvenilirlik kapısının hemen altında kalıp tek-sprite bırakılan bloklar =
-  "aslında dilimlenmeli miydi?" adayları), belirsiz grid'ler, konsensüs
-  belirsizlikleri ve dilimlenip kalıbı bilinmeyen tileset'ler — her biri kanıt
-  skorları (`rel`, `cons`) ve tek satırlık gerekçeyle. 4400-tile'lık bir pakette
-  elle bulunamayacak sınır durumlarını öne çıkarır.
+- **Dikkat listesi** — geliştirme için en değerli kısım; iki önceliğe ayrılır:
+  - **Gözden geçir (review)** — gerçek anomaliler: **sınıra düşen kararlar**
+    (güvenilirlik kapısının hemen altında kalıp tek-sprite bırakılan bloklar =
+    "aslında dilimlenmeli miydi?" adayları), belirsiz grid'ler, konsensüs
+    belirsizlikleri, dilimlenip kalıbı bilinmeyen (konsensüs-dışı) tileset'ler.
+  - **Bilgi (info)** — beklenen Faz 3 devirleri: konsensüs ile doğru dilimlenmiş
+    ama bilinen kalıba oturmayan terrain parçaları. Anomali değildir; ana listeyi
+    şişirmesin diye ayrı tutulur.
+
+  Her kayıt kanıt skorları (`rel`, `cons`) + tek satır gerekçe taşır. Near-miss
+  bayrağı yalnız yeterince büyük bloklarda (`NEAR_MISS_MIN_BLOCK_DIM`) gösterilir:
+  küçük ikon/dekor sprite'larında reliability doğası gereği gürültülüdür ve tek-
+  sprite kararı neredeyse her zaman doğrudur, bu yüzden bunlar öne çıkarılmaz.
+  4400-tile'lık bir pakette elle bulunamayacak sınır durumlarını süzer.
 
 CLI koşu sonunda bu teşhisin tek-bakış özetini de basar. Küçük ve odaklı olduğu
 için `teshis.md`, sonuçları tartışmak üzere doğrudan paylaşmaya uygundur.

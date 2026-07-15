@@ -182,11 +182,20 @@ def test_diagnostics_routes_decisions_and_attention():
                         "grid": {"tile_width": 16, "rows": 3, "cols": 3, "confidence": 0.95},
                         "tiles": [],
                     },
-                    {  # sınıra düşen tek-sprite → dikkat listesine girmeli (review)
+                    {  # BÜYÜK sınıra düşen tek-sprite → dikkat listesine girmeli (review)
                         "block_id": 2,
                         "sheet_type": "tek_sprite",
+                        "bbox": {"x": 0, "y": 0, "width": 128, "height": 96},
                         "grid": {"tile_width": 64, "rows": 1, "cols": 1, "confidence": 0.9},
                         "grid_evidences": _near_miss_evidences(0.72),
+                        "tiles": [],
+                    },
+                    {  # KÜÇÜK sınıra düşen tek-sprite (ikon) → gürültü, GÖSTERİLMEMELİ
+                        "block_id": 5,
+                        "sheet_type": "tek_sprite",
+                        "bbox": {"x": 0, "y": 0, "width": 20, "height": 20},
+                        "grid": {"tile_width": 20, "rows": 1, "cols": 1, "confidence": 0.9},
+                        "grid_evidences": _near_miss_evidences(0.71),
                         "tiles": [],
                     },
                     {  # konsensüs terrain parçası, kalıp yok → info (review DEĞİL)
@@ -224,7 +233,7 @@ def test_diagnostics_routes_decisions_and_attention():
     assert diag["routes"] == {"blind_cc": 1, "metadata": 1}
     # Slice kararı dağılımı
     assert diag["slice_decisions"]["sliced"] == 1
-    assert diag["slice_decisions"]["single_sprite"] == 1
+    assert diag["slice_decisions"]["single_sprite"] == 2  # büyük + küçük ikon
     assert diag["slice_decisions"]["belirsiz_grid"] == 1
     assert diag["slice_decisions"]["consensus_sliced"] == 1
 
@@ -242,6 +251,9 @@ def test_diagnostics_routes_decisions_and_attention():
     assert reasons[(3, "pack/terrain.png")]["severity"] == "info"
     assert diag["attention_review_total"] == 2
     assert diag["attention_info_total"] == 1
+
+    # Küçük ikon (20px) near-miss'i GÜRÜLTÜ → gösterilmemeli; büyük (128px) gösterilmeli
+    assert (5, "pack/terrain.png") not in reasons
 
     # Tekrarlanabilirlik başlığı + render (iki ayrı bölüm)
     assert diag["tilescribe_version"]

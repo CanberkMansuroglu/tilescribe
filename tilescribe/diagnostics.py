@@ -108,6 +108,7 @@ def _attention_for_block(sheet_rel: str, sheet: dict, block: dict, decision: str
         "sheet": sheet_rel,
         "block_id": block.get("block_id"),
         "decision": decision,
+        "severity": "review",  # varsayılan: gözden geçirmeye değer anomali
         "tile": f"{grid.get('cols', '?')}x{grid.get('rows', '?')}@{grid.get('tile_width', '?')}px",
         "reliability": round(reliability, 3) if isinstance(reliability, (int, float)) else None,
         "consensus_channel": round(consensus_ch, 3)
@@ -144,7 +145,17 @@ def _attention_for_block(sheet_rel: str, sheet: dict, block: dict, decision: str
         )
         type_conf = block.get("sheet_type_confidence", 1.0)
         if not block.get("pattern") and unknown_tiles > 0:
-            base["reason"] = f"dilimlendi ama kalıp bilinmiyor ({unknown_tiles} tile Faz 3'e)"
+            if decision == "consensus_sliced":
+                # Konsensüs terrain parçası: dilim DOĞRU, sadece bilinen kalıba
+                # oturmuyor → tasarlanmış Faz 3 devri, anomali değil. Düşük öncelik
+                # ("info") ki dikkat listesi gerçek sorunlarla sinyal-yoğun kalsın.
+                base["severity"] = "info"
+                base["reason"] = (
+                    f"konsensüs ile dilimlendi, kalıp yok → Faz 3 "
+                    f"({unknown_tiles} tile; beklenen terrain devri)"
+                )
+            else:
+                base["reason"] = f"dilimlendi ama kalıp bilinmiyor ({unknown_tiles} tile Faz 3'e)"
             return base
         if isinstance(type_conf, (int, float)) and type_conf < 0.35:
             base["reason"] = f"dilimlendi ama tip güveni düşük ({type_conf:.2f})"
@@ -190,6 +201,12 @@ def build_diagnostics(batch: dict) -> dict:
         "buckets": dict(conf_buckets),
     }
 
+    # Önce gerçek anomaliler (review), sonra beklenen devirler (info) — böylece
+    # cap uygulanınca gözden geçirilmesi gerekenler asla düşmez.
+    review = [a for a in attention if a.get("severity") != "info"]
+    info = [a for a in attention if a.get("severity") == "info"]
+    ordered = review + info
+
     return {
         "tilescribe_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -199,7 +216,9 @@ def build_diagnostics(batch: dict) -> dict:
         "slice_decisions": dict(decisions),
         "grid_confidence": grid_conf_stats,
         "attention_total": len(attention),
-        "attention": attention[:MAX_ATTENTION],
+        "attention_review_total": len(review),
+        "attention_info_total": len(info),
+        "attention": ordered[:MAX_ATTENTION],
     }
 
 
@@ -253,26 +272,32 @@ def render_diagnostics_markdown(diag: dict) -> str:
     for bucket, n in sorted(gc.get("buckets", {}).items()):
         lines.append(f"  - {bucket}: {n}")
 
-    total_att = diag.get("attention_total", 0)
-    shown = len(diag.get("attention", []))
-    lines += [
-        "",
-        f"## Dikkat listesi ({total_att} kayıt"
-        + (f", ilk {shown} gösteriliyor" if total_att > shown else "")
-        + ")",
-        "",
-    ]
-    if not diag.get("attention"):
-        lines.append("- (bakılmaya değer sınır durumu yok — temiz)")
+    attention = diag.get("attention", [])
+    review = [a for a in attention if a.get("severity") != "info"]
+    info = [a for a in attention if a.get("severity") == "info"]
+    review_total = diag.get("attention_review_total", len(review))
+    info_total = diag.get("attention_info_total", len(info))
+
+    def _fmt(item: dict) -> str:
+        rel = _evfmt(item.get("reliability"))
+        cons = _evfmt(item.get("consensus_channel"))
+        return (
+            f"- `{item.get('sheet')}` blok {item.get('block_id')} "
+            f"[{item.get('decision')}] {item.get('tile')} "
+            f"(rel={rel}, cons={cons}): {item.get('reason')}"
+        )
+
+    lines += ["", f"## Dikkat — gözden geçir ({review_total} kayıt)", ""]
+    if not review:
+        lines.append("- (gözden geçirilmesi gereken anomali yok — temiz)")
     else:
-        for item in diag["attention"]:
-            rel = _evfmt(item.get("reliability"))
-            cons = _evfmt(item.get("consensus_channel"))
-            lines.append(
-                f"- `{item.get('sheet')}` blok {item.get('block_id')} "
-                f"[{item.get('decision')}] {item.get('tile')} "
-                f"(rel={rel}, cons={cons}): {item.get('reason')}"
-            )
+        lines.extend(_fmt(item) for item in review)
+
+    lines += ["", f"## Bilgi — beklenen Faz 3 devri ({info_total} kayıt)", ""]
+    if not info:
+        lines.append("- (yok)")
+    else:
+        lines.extend(_fmt(item) for item in info)
 
     return "\n".join(lines)
 

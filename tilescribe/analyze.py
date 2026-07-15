@@ -127,9 +127,13 @@ def _print_diagnostics_digest(diag: dict) -> None:
             f"  Grid güven: min={gc.get('min')} ort={gc.get('mean')} "
             f"({gc.get('sliced_blocks')} blok)"
         )
-    total_att = diag.get("attention_total", 0)
-    if total_att:
-        print(f"  ⚠ Dikkat  : {total_att} sınır durumu → teshis.md 'Dikkat listesi'")
+    review = diag.get("attention_review_total", diag.get("attention_total", 0))
+    info = diag.get("attention_info_total", 0)
+    if review:
+        suffix = f" (+{info} bilgi)" if info else ""
+        print(f"  ⚠ Dikkat  : {review} gözden geçir{suffix} → teshis.md")
+    elif info:
+        print(f"  ✓ Dikkat  : anomali yok ({info} beklenen Faz 3 devri)")
     else:
         print("  ✓ Dikkat  : sınır durumu yok")
     print("────────────────────────────────────────")

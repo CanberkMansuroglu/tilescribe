@@ -172,6 +172,7 @@ def test_diagnostics_routes_decisions_and_attention():
             {
                 "relative_source": "pack/terrain.png",
                 "route": "blind_cc",
+                "consensus_sliced_blocks": [{"block_id": 3}],
                 "blocks": [
                     {  # temiz dilimlenmiş tileset → dikkat listesine girmemeli
                         "block_id": 1,
@@ -181,12 +182,24 @@ def test_diagnostics_routes_decisions_and_attention():
                         "grid": {"tile_width": 16, "rows": 3, "cols": 3, "confidence": 0.95},
                         "tiles": [],
                     },
-                    {  # sınıra düşen tek-sprite → dikkat listesine girmeli
+                    {  # sınıra düşen tek-sprite → dikkat listesine girmeli (review)
                         "block_id": 2,
                         "sheet_type": "tek_sprite",
                         "grid": {"tile_width": 64, "rows": 1, "cols": 1, "confidence": 0.9},
                         "grid_evidences": _near_miss_evidences(0.72),
                         "tiles": [],
+                    },
+                    {  # konsensüs terrain parçası, kalıp yok → info (review DEĞİL)
+                        "block_id": 3,
+                        "sheet_type": "tileset",
+                        "sheet_type_confidence": 0.5,
+                        "pattern": None,
+                        "grid": {"tile_width": 64, "rows": 1, "cols": 3, "confidence": 0.85},
+                        "tiles": [
+                            {"status": "bilinmeyen_kalip"},
+                            {"status": "bilinmeyen_kalip"},
+                            {"status": "bilinmeyen_kalip"},
+                        ],
                     },
                 ],
             },
@@ -213,6 +226,7 @@ def test_diagnostics_routes_decisions_and_attention():
     assert diag["slice_decisions"]["sliced"] == 1
     assert diag["slice_decisions"]["single_sprite"] == 1
     assert diag["slice_decisions"]["belirsiz_grid"] == 1
+    assert diag["slice_decisions"]["consensus_sliced"] == 1
 
     # Dikkat listesi: sınıra düşen tek-sprite + belirsiz_grid (temiz tileset DEĞİL)
     reasons = {(a["block_id"], a["sheet"]): a for a in diag["attention"]}
@@ -222,11 +236,18 @@ def test_diagnostics_routes_decisions_and_attention():
     # Temiz dilimlenen blok dikkat listesinde OLMAMALI
     assert (1, "pack/terrain.png") not in reasons
 
-    # Tekrarlanabilirlik başlığı + render
+    # Severity ayrımı: near-miss + belirsiz_grid "review"; konsensüs terrain "info"
+    assert reasons[(2, "pack/terrain.png")]["severity"] == "review"
+    assert reasons[(1, "pack/char.png")]["severity"] == "review"
+    assert reasons[(3, "pack/terrain.png")]["severity"] == "info"
+    assert diag["attention_review_total"] == 2
+    assert diag["attention_info_total"] == 1
+
+    # Tekrarlanabilirlik başlığı + render (iki ayrı bölüm)
     assert diag["tilescribe_version"]
     assert "grid_reliability_floor" in diag["config_snapshot"]
     md = render_diagnostics_markdown(diag)
-    assert "Teşhis Özeti" in md and "Dikkat listesi" in md
+    assert "gözden geçir" in md and "beklenen Faz 3 devri" in md
 
 
 if __name__ == "__main__":

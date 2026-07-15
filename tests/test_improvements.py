@@ -130,6 +130,27 @@ def test_benchmark_corpus_perfect_on_curated_cases():
     assert result.recall == 1.0
 
 
+# --- 6b) Konsensüs küçük-T konfeti koruması ---------------------------------
+
+
+def test_consensus_rejects_small_t_confetti_keeps_terrain():
+    from tilescribe.detect.grid import compute_grid_consensus
+
+    # Yıkık bina senaryosu: CC parçaları 8'in katına "uyar" ama gerçek grid yok.
+    # Küçük-T (8px) toleransı vacuous olduğu için eskiden 8px konfetiye doğranıyordu;
+    # CONSENSUS_MIN_TILE_SIZE artık bunu eler → konsensüs ateşlememeli.
+    castle = [(24, 32), (40, 16), (16, 24), (64, 24), (24, 16), (72, 40), (48, 24), (120, 48)]
+    c = compute_grid_consensus(castle, 400, 300)
+    assert not (c.status == "ok" and c.tile_size < 16), (
+        f"küçük-T konfeti hâlâ oluşuyor: T={c.tile_size}"
+    )
+
+    # Gerçek 64px terrain (CC kırpmalı) hâlâ dilimlenmeli — düzeltme onu bozmamalı.
+    flat = [(192, 192), (64, 191), (190, 189), (62, 188), (191, 64), (63, 63), (188, 61), (59, 60)]
+    f = compute_grid_consensus(flat, 640, 256)
+    assert f.tile_size == 64 and f.status == "ok" and f.decisive
+
+
 # --- 7) Teşhis katmanı ------------------------------------------------------
 
 

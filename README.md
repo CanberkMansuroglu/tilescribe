@@ -192,7 +192,13 @@ başına güçlü, üçüncü bir kanıt kanalıdır.
    1'e çöker. Onun yerine aday tile boyutları (`_candidate_cell_sizes`) tek tek
    denenir; her T için kaç adanın T'nin katına **tolerans içinde** oturduğu
    sayılır (`detect_grid`'deki `tol = max(3, T//8)` mantığı).
-2. **Kabul kapıları:** en az **3 ada**, adaların **≥ %75'i** T'ye uymalı.
+2. **Kabul kapıları:** en az **3 ada**, adaların **≥ %75'i** T'ye uymalı **ve
+   T ≥ 16px** (`CONSENSUS_MIN_TILE_SIZE`). Bu son kapı kritik: küçük T'de fit
+   toleransı (CC-kırpma ~2-3px) periyodun büyük bir kesri olur (T=8'de ±3px =
+   %37.5) → neredeyse her ada "8'in katı" sayılır ve konsensüs anlamsızca
+   ateşler; ör. yıkık bina sprite'ı 8px konfetiye doğranırdı. Tolerans ancak
+   periyodun küçük bir kesriyken bilgi taşır → sahte küçük-T elenirken gerçek
+   yüksek çözünürlüklü terrain (64/96/192px) etkilenmez.
 3. **Karar:** tekil en yüksek uyum oranını veren T seçilir (kesin). Örn. karışık
    terrain sheet'te 64px'lik adalar T=128'i eler → T=64 tek başına 1.0 alır.
 4. **Belirsizlik (uniform-blok):** tüm adalar aynı boyuttaysa 64/96/192 gibi

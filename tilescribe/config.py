@@ -77,6 +77,14 @@ CONSENSUS_FIT_THRESHOLD = 0.75
 # Konsensüs istatistiğine katılacak en küçük ada kısa kenarı (px).
 CONSENSUS_MIN_ISLAND_DIM = 16
 
+# Konsensüsün önerebileceği en küçük tile boyutu (px). Küçük T'de fit toleransı
+# (CC-kırpma gürültüsü ~2-3px) periyodun büyük bir kesri olur: T=8'de ±3px =
+# periyodun %37.5'i → neredeyse HER ada "8'in katı" sayılır ve konsensüs anlamsızca
+# ateşlenir (ör. yıkık bina sprite'ı 8px konfetiye doğranır). Konsensüs ancak
+# tolerans periyodun küçük bir kesriyken bilgi taşır → T ≥ 16px. Gerçek yüksek
+# çözünürlüklü terrain (64/96/192px) etkilenmez; bu yalnız sahte küçük-T'yi eler.
+CONSENSUS_MIN_TILE_SIZE = 16
+
 
 # --- Sınıflandırma (classifier) --------------------------------------------
 

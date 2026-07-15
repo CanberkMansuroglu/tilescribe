@@ -130,6 +130,55 @@ def test_benchmark_corpus_perfect_on_curated_cases():
     assert result.recall == 1.0
 
 
+# --- 6c) frame_grid alt-grid guard'ı ----------------------------------------
+
+
+def test_frame_grid_rejects_subgrid_keeps_animation():
+    from tilescribe.detect.grid import detect_frame_grid
+
+    # Explosion-benzeri: 4x1 @48px, her hücre TEK büyük silüet → KORUNMALI
+    exp = np.zeros((48, 192, 4), dtype=np.uint8)
+    for c in range(4):
+        x0 = c * 48 + 8
+        exp[8:40, x0 : x0 + 32, :3] = (200, 120, 40)
+        exp[8:40, x0 : x0 + 32, 3] = 255
+    fg = detect_frame_grid(exp)
+    assert fg is not None and fg.cols == 4, "meşru animasyon frame_grid'i reddedildi"
+
+    # Spring-benzeri: kaba 2x1 hücre ama içeride 16px ekin alt-grid'i → REDDEDİLMELİ
+    spr = np.zeros((128, 192, 4), dtype=np.uint8)
+    rng = np.random.default_rng(5)
+    for half in range(2):
+        for r in range(8):
+            for c in range(6):
+                if (r + c) % 3:
+                    yy, xx = r * 16, half * 96 + c * 16
+                    spr[yy : yy + 13, xx : xx + 13, :3] = rng.integers(40, 220, 3)
+                    spr[yy : yy + 13, xx : xx + 13, 3] = 255
+    assert detect_frame_grid(spr) is None, "alt-grid frame olarak kabul edildi"
+
+
+# --- 6d) Autocorrelation güvenilirlik kanalı --------------------------------
+
+
+def test_autocorr_reliability_channel():
+    from tilescribe.detect.grid import GridDetectionResult
+    from tilescribe.detect.grid.detector import _autocorr_reliability
+
+    # ≥3 tekrarlı, periyot=16 profil → grid 16px, 5 hücre ile uyuşmalı (≥0.82)
+    prof = np.zeros(80)
+    for k in range(6):
+        idx = k * 16
+        if idx < 80:
+            prof[idx] = 1.0
+    grid_ok = GridDetectionResult(16, 16, 0, 5, 1, 0.8, "ok")  # 5 satır (dividing)
+    assert _autocorr_reliability(np.zeros(48), prof, grid_ok) >= 0.82
+
+    # 2 hücre (< 3 tekrar) → kanal tetiklenmez (tek sprite'ı yanlış dilimletmesin)
+    grid_two = GridDetectionResult(16, 16, 0, 2, 1, 0.8, "ok")
+    assert _autocorr_reliability(np.zeros(48), prof, grid_two) == 0.0
+
+
 # --- 6b) Konsensüs küçük-T konfeti koruması ---------------------------------
 
 

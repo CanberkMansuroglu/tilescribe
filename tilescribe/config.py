@@ -67,6 +67,13 @@ FRAME_CONTAINMENT_THRESHOLD = 0.9
 # İç sınırların "gutter'a oturmuş" (boş) sayılması için gereken oran.
 BOUNDARY_EMPTY_RATIO = 0.9
 
+# Bir frame hücresi ortalama bu kadar veya daha fazla bağımsız bileşen (CC)
+# içeriyorsa VE hücre içinde ince tekrar periyodu varsa, bu bir animasyon frame'i
+# değil bir ALT-GRID'dir (ör. 16px ekin koleksiyonu) → frame_grid reddedilir.
+# Gerçek animasyon frame'i tek silüettir (hücre başına ~1 CC); Explosion gibi
+# meşru sheet'lerde ~1.5 çıkar, ekin koleksiyonunda ~16 → 4 ikisini net ayırır.
+MAX_CC_PER_FRAME_CELL = 4
+
 
 # --- Global grid konsensüsü (grid_detector.compute_grid_consensus) ---------
 

@@ -13,13 +13,14 @@ from scipy import ndimage
 from tilescribe.config import (
     BOUNDARY_EMPTY_RATIO,
     FRAME_CONTAINMENT_THRESHOLD,
+    MAX_CC_PER_FRAME_CELL,
     MAX_FRAME_CELLS,
     MIN_FRAME_CELL,
     MIN_TILE_DIM,
 )
 from tilescribe.image_utils import AUTO_DETECT, content_mask
 
-from .base import GridDetectionResult
+from .base import GridDetectionResult, autocorr_period
 
 
 def detect_frame_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult | None:
@@ -68,6 +69,13 @@ def detect_frame_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetection
             occupied = _occupied_cell_count(mask, rows, cols, cell_h, cell_w)
             if occupied < 2 or occupied * 2 < rows * cols:
                 continue
+            # Alt-grid guard'ı: hücre başına çok sayıda bileşen + hücre içinde ince
+            # tekrar periyodu varsa bu bir frame değil, alt-grid'dir (ör. ekin
+            # koleksiyonu 2x1'lik kaba hücrelere sıkışıyor). frame_grid'i reddet;
+            # detect_grid/CC yolu ince yapıyı devralsın. Meşru animasyonlar (hücre
+            # başına ~1 silüet, hücre içi alt-periyot yok) etkilenmez.
+            if _cells_hold_subgrid(mask, bboxes, occupied, cell_h, cell_w):
+                continue
             confidence = min(0.95, 0.5 + containment * 0.45)
             return GridDetectionResult(
                 tile_width=cell_w,
@@ -80,6 +88,46 @@ def detect_frame_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetection
             )
 
     return None
+
+
+def _cells_hold_subgrid(
+    mask: np.ndarray,
+    bboxes: list[tuple[int, int, int, int]],
+    occupied: int,
+    cell_h: int,
+    cell_w: int,
+) -> bool:
+    """Frame hücreleri tek silüet değil, ince bir alt-grid mi barındırıyor?
+
+    İki koşul birlikte: (1) hücre başına ortalama bağımsız bileşen (CC) sayısı
+    yüksek — koleksiyon işareti; (2) içerikte hücrenin en fazla yarısı kadar küçük
+    bir tekrar periyodu var — kaba hücre kendi içinde daha ince bir grid'i saklıyor.
+    İkisi de gerekli: Explosion (hücre başına ~1.5 CC, alt-periyot yok) korunur,
+    ekin koleksiyonu (hücre başına ~16 CC, 16px alt-periyot) reddedilir.
+    """
+    if occupied <= 0:
+        return False
+    if len(bboxes) / occupied < MAX_CC_PER_FRAME_CELL:
+        return False
+    return _finer_period_exists(mask, cell_w, cell_h)
+
+
+def _finer_period_exists(mask: np.ndarray, cell_w: int, cell_h: int) -> bool:
+    """İçerik yoğunluğu projeksiyonunda hücrenin yarısından küçük bir periyot var mı?
+
+    Kaba bir frame hücresinin içinde daha ince tekrar eden yapı (alt-grid) varsa,
+    içerik-yoğunluğu profili o ince adımda kendini tekrarlar → otokorelasyon onu
+    yakalar. Meşru animasyonda (her hücre tek silüet) böyle bir alt-periyot yoktur.
+    """
+    col_density = mask.sum(axis=0).astype(np.float64)
+    row_density = mask.sum(axis=1).astype(np.float64)
+    pc = autocorr_period(col_density)
+    pr = autocorr_period(row_density)
+    if pc and MIN_TILE_DIM <= pc <= cell_w // 2:
+        return True
+    if pr and MIN_TILE_DIM <= pr <= cell_h // 2:
+        return True
+    return False
 
 
 def _occupied_cell_count(

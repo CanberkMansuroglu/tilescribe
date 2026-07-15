@@ -106,6 +106,13 @@ silueti ayrı bir bloğa bölüyordu. Bu dedektör bunun yerine:
    dolu hücresi** olmalı ve hücrelerin **çoğu dolu** olmalı. Bu, "tek bir obje
    büyük/uzun bir tuvalde yüzünce sahte grid" hatasını (tek ikon → 1×4, tek bina
    → 1×2) engeller.
+4. **Alt-grid guard'ı** (`_cells_hold_subgrid`): Gerçek bir animasyon frame'i
+   **tek silüettir**. Bir aday frame hücresi hücre başına çok sayıda bağımsız
+   bileşen (CC) **ve** içinde daha ince bir tekrar periyodu barındırıyorsa, bu bir
+   frame değil bir **alt-grid'dir** (ör. 16px ekin koleksiyonu, kaba 2×1 hücrelere
+   sıkışıyor) → frame-grid reddedilir, `detect_grid`/CC yolu ince yapıyı devralır.
+   İki koşul birlikte gerekir: Explosion gibi meşru animasyonlar (hücre başına ~1
+   silüet, alt-periyot yok) etkilenmez.
 
 Bulunursa tüm görsel tek blok olarak, her dolu hücre bir animasyon frame'i
 olacak şekilde kesilir.
@@ -143,8 +150,15 @@ Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bul
 ### 4. Güvenilirlik kapısı — tek sprite koruması
 
 Grid tespiti bir boyut bulsa bile, bunun **gerçek bir grid** olduğuna dair
-güvenilir kanıt aranır. Güvenilirlik **üç kanalın en büyüğüdür**:
-`max(gutter kanıtı, gradyan-enerji oranı, global konsensüs)` (bkz. bölüm 5).
+güvenilir kanıt aranır. Güvenilirlik **dört kanalın en büyüğüdür**:
+`max(gutter kanıtı, gradyan-enerji oranı, otokorelasyon, global konsensüs)`.
+
+Dördüncü kanal (`_autocorr_reliability`) gutter'sız **bağlı** (tek CC) tileset'ler
+için kritiktir: çit/terrain gibi sheet'lerde gutter yok ve sınır-enerjisi zayıftır,
+ama içerik NET bir temel periyotta **≥3 kez tekrar ederse** bu başlı başına güçlü
+bir "gerçek grid" kanıtıdır. ≥3 tekrar şartı tek sprite'ları korur (tek bir sprite'ta
+periyodik tekrar yoktur). Aynı otokorelasyon sinyali `detect_grid` skoruna da bonus
+verir; böylece alt-harmonik (8px) yerine temel periyot (16px) seçilir (bkz. bölüm 5).
 Aşağıdaki durumların herhangi biri varsa blok **dilimlenmez**, içeriğe kırpılmış
 tek sprite olarak kaydedilir:
 

@@ -131,6 +131,28 @@ def _padded_grid(n_rows: int, n_cols: int, tile: int, pad: int) -> np.ndarray:
     return img
 
 
+def _gutterless_connected_grid(n_rows: int, n_cols: int, tile: int, seed: int = 0) -> np.ndarray:
+    """Gutter'sız, BAĞLI (tek CC) tileset — hücreler ortak zeminle birbirine değer.
+
+    Fence/terrain gibi: gutter YOK, motif hücre SINIRINDA değil MERKEZİNDE → sınır
+    enerjisi ve gutter kanıtı ~0. Motif her hücrede aynı ve tile adımında tekrar eder;
+    bu düzenliliği yalnız otokorelasyon kanalı "gerçek grid" olarak yakalar. `seed`
+    imza uyumu için tutulur (kullanılmıyor — desen bilinçli olarak deterministiktir).
+    """
+    _ = seed
+    img = _rgba(n_rows * tile, n_cols * tile)
+    img[:, :, 3] = 255
+    img[:, :, :3] = (150, 90, 50)  # sürekli ortak zemin → hücreler 1px dikişle bağlı (tek CC)
+    pad = 1
+    for r in range(n_rows):
+        for c in range(n_cols):
+            y0, x0 = r * tile + pad, c * tile + pad
+            # hücreyi neredeyse dolduran özdeş blok (1px bağ dikişi bırakır): içerik
+            # tile adımında net tekrar eder → her iki eksende temiz 16px otokorelasyon.
+            img[y0 : (r + 1) * tile - pad, x0 : (c + 1) * tile - pad, :3] = (70, 40, 20)
+    return img
+
+
 def _blob_sprite(size: int = 96) -> np.ndarray:
     """Tek bir yumuşak dolu daire (tek sprite — dilimlenmemeli)."""
     img = _rgba(size, size)
@@ -173,6 +195,12 @@ def build_corpus() -> list[CorpusCase]:
         # Padding'li tileset → dilimlenmeli
         CorpusCase("padded_4x4_16_pad1", _padded_grid(4, 4, 16, 1), True, 16, 4, 4),
         CorpusCase("padded_3x5_24_pad2", _padded_grid(3, 5, 24, 2), True, 24, 3, 5),
+        # Gutter'sız bağlı grid (Fence/terrain) → autocorr kanalıyla dilimlenmeli
+        CorpusCase(
+            "gutterless_connected_5x3_16",
+            _gutterless_connected_grid(5, 3, 16, seed=8),
+            True, 16, 5, 3,
+        ),
         # Tek sprite'lar → dilimlenmemeli
         CorpusCase("single_blob", _blob_sprite(96), False),
         CorpusCase("single_building", _building_sprite(120, 100), False),

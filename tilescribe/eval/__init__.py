@@ -15,11 +15,13 @@ from tilescribe.eval.benchmark import (
     evaluate_case,
     run_benchmark,
 )
+from tilescribe.eval.inspect import explain_image
 
 __all__ = [
     "BenchmarkResult",
     "CorpusCase",
     "build_corpus",
     "evaluate_case",
+    "explain_image",
     "run_benchmark",
 ]

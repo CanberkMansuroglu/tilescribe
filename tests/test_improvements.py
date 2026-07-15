@@ -262,6 +262,39 @@ def test_diagnostics_routes_decisions_and_attention():
     assert "gözden geçir" in md and "beklenen Faz 3 devri" in md
 
 
+# --- 8) Inspect (açıkla) aracı smoke ----------------------------------------
+
+
+def test_inspect_explain_image_smoke():
+    import tempfile
+
+    from PIL import Image
+
+    from tilescribe.eval import explain_image
+
+    # Spring-Crops benzeri: ortada gutter → frame_grid 1x2 ama içeride 16px grid var.
+    a = np.zeros((66, 96, 4), dtype=np.uint8)
+    rng = np.random.default_rng(3)
+    for grp in range(2):
+        for r in range(2):
+            for c in range(6):
+                yy, xx = grp * 34 + r * 16, c * 16
+                a[yy : yy + 14, xx : xx + 14, :3] = rng.integers(40, 220, 3)
+                a[yy : yy + 14, xx : xx + 14, 3] = 255
+
+    lines: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "Spring Crops.png"
+        Image.fromarray(a, "RGBA").save(p)
+        explain_image(p, print_fn=lambda *args: lines.append(" ".join(str(x) for x in args)))
+
+    out = "\n".join(lines)
+    # İz, hem kaba frame_grid'i hem ince detect_grid'i raporlamalı (karşılaştırma zemini)
+    assert "frame_grid" in out
+    assert "detect_grid" in out
+    assert "otokorelasyon" in out
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

@@ -101,11 +101,38 @@ def main(argv: list[str] | None = None) -> int:
             f"Faz 3 kuyruğu: {s.get('phase3_queue_size', 0)}"
         )
 
-    write_batch_report(run_output, reports, input_root)
+    diagnostics = write_batch_report(run_output, reports, input_root)
     print(f"Birleşik rapor: {run_output / 'rapor.json'}")
+    print(f"Teşhis özeti  : {run_output / 'teshis.md'} (bana paylaşmak için ideal)")
+    _print_diagnostics_digest(diagnostics)
 
     print("Tamamlandı.")
     return 0
+
+
+def _print_diagnostics_digest(diag: dict) -> None:
+    """CLI sonunda tek bakışta teşhis: rota + slice kararı + dikkat sayısı."""
+    routes = diag.get("routes", {})
+    decisions = diag.get("slice_decisions", {})
+    print("\n── Teşhis ──────────────────────────────")
+    if routes:
+        route_str = ", ".join(f"{k}={v}" for k, v in sorted(routes.items(), key=lambda kv: -kv[1]))
+        print(f"  Rota      : {route_str}")
+    if decisions:
+        dec_str = ", ".join(f"{k}={v}" for k, v in sorted(decisions.items(), key=lambda kv: -kv[1]))
+        print(f"  Slice     : {dec_str}")
+    gc = diag.get("grid_confidence", {})
+    if gc.get("sliced_blocks"):
+        print(
+            f"  Grid güven: min={gc.get('min')} ort={gc.get('mean')} "
+            f"({gc.get('sliced_blocks')} blok)"
+        )
+    total_att = diag.get("attention_total", 0)
+    if total_att:
+        print(f"  ⚠ Dikkat  : {total_att} sınır durumu → teshis.md 'Dikkat listesi'")
+    else:
+        print("  ✓ Dikkat  : sınır durumu yok")
+    print("────────────────────────────────────────")
 
 
 if __name__ == "__main__":

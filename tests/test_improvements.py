@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT))
 from tilescribe.adjacency.edges import edge_similarity, edge_socket
 from tilescribe.detect.grid import detect_grid
 from tilescribe.detect.grid.base import autocorr_period
+from tilescribe.diagnostics import build_diagnostics, render_diagnostics_markdown
 from tilescribe.eval import run_benchmark
 
 
@@ -127,6 +128,84 @@ def test_benchmark_corpus_perfect_on_curated_cases():
     ]
     assert result.precision == 1.0
     assert result.recall == 1.0
+
+
+# --- 7) Teşhis katmanı ------------------------------------------------------
+
+
+def _near_miss_evidences(reliability: float) -> dict:
+    return {
+        "allowed": False,
+        "confidence": reliability,
+        "evidences": [
+            {"stage": "channel", "name": "grid_reliability", "score": reliability},
+            {"stage": "channel", "name": "consensus_channel", "score": 0.0},
+        ],
+    }
+
+
+def test_diagnostics_routes_decisions_and_attention():
+    batch = {
+        "summary": {"total_sheets": 2, "total_blocks": 3, "total_tiles": 10},
+        "sheets": [
+            {
+                "relative_source": "pack/terrain.png",
+                "route": "blind_cc",
+                "blocks": [
+                    {  # temiz dilimlenmiş tileset → dikkat listesine girmemeli
+                        "block_id": 1,
+                        "sheet_type": "tileset",
+                        "sheet_type_confidence": 0.9,
+                        "pattern": "simple_9_tile",
+                        "grid": {"tile_width": 16, "rows": 3, "cols": 3, "confidence": 0.95},
+                        "tiles": [],
+                    },
+                    {  # sınıra düşen tek-sprite → dikkat listesine girmeli
+                        "block_id": 2,
+                        "sheet_type": "tek_sprite",
+                        "grid": {"tile_width": 64, "rows": 1, "cols": 1, "confidence": 0.9},
+                        "grid_evidences": _near_miss_evidences(0.72),
+                        "tiles": [],
+                    },
+                ],
+            },
+            {
+                "relative_source": "pack/char.png",
+                "route": "metadata",
+                "blocks": [
+                    {
+                        "block_id": 1,
+                        "sheet_type": "belirsiz_grid",
+                        "grid": {"tile_width": 0, "rows": 0, "cols": 0, "confidence": 0.2},
+                        "tiles": [],
+                    }
+                ],
+            },
+        ],
+    }
+
+    diag = build_diagnostics(batch)
+
+    # Rota dağılımı
+    assert diag["routes"] == {"blind_cc": 1, "metadata": 1}
+    # Slice kararı dağılımı
+    assert diag["slice_decisions"]["sliced"] == 1
+    assert diag["slice_decisions"]["single_sprite"] == 1
+    assert diag["slice_decisions"]["belirsiz_grid"] == 1
+
+    # Dikkat listesi: sınıra düşen tek-sprite + belirsiz_grid (temiz tileset DEĞİL)
+    reasons = {(a["block_id"], a["sheet"]): a for a in diag["attention"]}
+    assert (2, "pack/terrain.png") in reasons  # near-miss
+    assert reasons[(2, "pack/terrain.png")]["reliability"] == 0.72
+    assert (1, "pack/char.png") in reasons  # belirsiz_grid
+    # Temiz dilimlenen blok dikkat listesinde OLMAMALI
+    assert (1, "pack/terrain.png") not in reasons
+
+    # Tekrarlanabilirlik başlığı + render
+    assert diag["tilescribe_version"]
+    assert "grid_reliability_floor" in diag["config_snapshot"]
+    md = render_diagnostics_markdown(diag)
+    assert "Teşhis Özeti" in md and "Dikkat listesi" in md
 
 
 if __name__ == "__main__":

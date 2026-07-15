@@ -314,6 +314,31 @@ alanları da bulunur.
 
 ---
 
+## Teşhis çıktısı (`teshis.json` + `teshis.md`)
+
+`rapor.json` bir **envanterdir** ("ne üretildi"): kaç tile, kaçı isimlendi. Ama bir
+koşuyu değerlendirmek / paylaşmak için asıl gereken **"neden bu karar verildi ve
+nerede tereddüt edildi"**. Bu yüzden her koşu ayrıca kompakt, karar-odaklı bir
+teşhis üretir (çıktı kökünde `teshis.json` + paste-dostu `teshis.md`):
+
+- **Tekrarlanabilirlik başlığı** — sürüm + kritik eşiklerin anlık görüntüsü
+  (`grid_reliability_floor`, `consensus_*` …). Bir çıktı paylaşıldığında hangi kod
+  ve parametreyle üretildiği belli olur.
+- **Tespit rotası dağılımı** — her sheet hangi yoldan geçti: `metadata` /
+  `frame_grid` / `full_image_grid` / `blind_cc`. Bir hatayı teşhisin ilk adımı.
+- **Slice kararı dağılımı** — `sliced` / `consensus_sliced` / `single_sprite` /
+  `consensus_uncertain` / `belirsiz_grid` blok sayıları.
+- **Dilimlenen blok güveni** — min/ortalama + banda göre dağılım.
+- **Dikkat listesi** — geliştirme için en değerli kısım: **sınıra düşen kararlar**
+  (güvenilirlik kapısının hemen altında kalıp tek-sprite bırakılan bloklar =
+  "aslında dilimlenmeli miydi?" adayları), belirsiz grid'ler, konsensüs
+  belirsizlikleri ve dilimlenip kalıbı bilinmeyen tileset'ler — her biri kanıt
+  skorları (`rel`, `cons`) ve tek satırlık gerekçeyle. 4400-tile'lık bir pakette
+  elle bulunamayacak sınır durumlarını öne çıkarır.
+
+CLI koşu sonunda bu teşhisin tek-bakış özetini de basar. Küçük ve odaklı olduğu
+için `teshis.md`, sonuçları tartışmak üzere doğrudan paylaşmaya uygundur.
+
 ## Rapordaki güven skorları
 
 | Durum | Güven | Anlamı |

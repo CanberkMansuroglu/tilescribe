@@ -26,6 +26,8 @@ tilescribe = "tilescribe.analyze:main"
 tilescribe-resolve = "tilescribe.refine.resolve:main"
 tilescribe-apply = "tilescribe.refine.apply_answers:main"
 tilescribe-adjacency = "tilescribe.adjacency.extract:main"
+tilescribe-eval = "tilescribe.eval.benchmark:main"
+tilescribe-inspect = "tilescribe.eval.inspect:main"
 
 [tool.setuptools.packages.find]
 include = ["tilescribe*"]

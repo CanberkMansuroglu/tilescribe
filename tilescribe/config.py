@@ -67,6 +67,13 @@ FRAME_CONTAINMENT_THRESHOLD = 0.9
 # İç sınırların "gutter'a oturmuş" (boş) sayılması için gereken oran.
 BOUNDARY_EMPTY_RATIO = 0.9
 
+# Bir frame hücresi ortalama bu kadar veya daha fazla bağımsız bileşen (CC)
+# içeriyorsa VE hücre içinde ince tekrar periyodu varsa, bu bir animasyon frame'i
+# değil bir ALT-GRID'dir (ör. 16px ekin koleksiyonu) → frame_grid reddedilir.
+# Gerçek animasyon frame'i tek silüettir (hücre başına ~1 CC); Explosion gibi
+# meşru sheet'lerde ~1.5 çıkar, ekin koleksiyonunda ~16 → 4 ikisini net ayırır.
+MAX_CC_PER_FRAME_CELL = 4
+
 
 # --- Global grid konsensüsü (grid_detector.compute_grid_consensus) ---------
 
@@ -77,12 +84,34 @@ CONSENSUS_FIT_THRESHOLD = 0.75
 # Konsensüs istatistiğine katılacak en küçük ada kısa kenarı (px).
 CONSENSUS_MIN_ISLAND_DIM = 16
 
+# Konsensüsün önerebileceği en küçük tile boyutu (px). Küçük T'de fit toleransı
+# (CC-kırpma gürültüsü ~2-3px) periyodun büyük bir kesri olur: T=8'de ±3px =
+# periyodun %37.5'i → neredeyse HER ada "8'in katı" sayılır ve konsensüs anlamsızca
+# ateşlenir (ör. yıkık bina sprite'ı 8px konfetiye doğranır). Konsensüs ancak
+# tolerans periyodun küçük bir kesriyken bilgi taşır → T ≥ 16px. Gerçek yüksek
+# çözünürlüklü terrain (64/96/192px) etkilenmez; bu yalnız sahte küçük-T'yi eler.
+CONSENSUS_MIN_TILE_SIZE = 16
+
 
 # --- Sınıflandırma (classifier) --------------------------------------------
 
 # Bilinen kalıbı uygulamak için gereken minimum "görsel bağlanırlık" skoru.
 # Komşu hücreler ortak sınırda birbirine değmiyorsa kalıp zorla uygulanmaz.
 PATTERN_CONNECTIVITY_THRESHOLD = 0.5
+
+# Dosya adı ipuçları (tip tespitine ZAYIF ön-bilgi katar; tek başına belirleyici
+# DEĞİLDİR — geometri + siluet + bağlanırlık sinyalleriyle birleşir). Eşleşme
+# token bazlıdır (adı harf-dışı karakterlerden bölüp tam token arar), böylece
+# "su" gibi kısa kelimeler "sunset" içinde yanlış eşleşmez; ≥5 harfli kelimeler
+# ayrıca substring olarak da aranır ("anim" → "animation"). Çok dilli genişletilebilir.
+ANIMATION_NAME_KEYWORDS = (
+    "run", "walk", "attack", "idle", "anim", "jump", "death", "fx",
+    "kosu", "yuru", "yurume", "saldiri", "zipla", "olum", "hareket",
+)
+TILESET_NAME_KEYWORDS = (
+    "tileset", "terrain", "tile", "autotile", "ground", "grass", "water",
+    "arazi", "zemin", "cim", "cimen", "toprak", "doseme",
+)
 
 
 # --- Faz 3 (refine/io / resolve_uncertain) ---------------------------------

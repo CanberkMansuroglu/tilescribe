@@ -79,6 +79,7 @@ def process_image(
         "output_dir": str(out_dir),
         "processed_at": datetime.now(timezone.utc).isoformat(),
         "metadata_used": False,
+        "route": "unknown",
         "blocks": [],
         "uncertain_for_phase3": [],
         "summary": {},
@@ -89,9 +90,11 @@ def process_image(
     if metadata and metadata.frames:
         report["metadata_used"] = True
         report["metadata_source"] = metadata.source
+        report["route"] = "metadata"
         _process_from_metadata(image, metadata, tiles_dir, report)
     else:
         # --- Faz 1 Adım 1.2–1.4: Kör analiz modu ---
+        # route, _process_blind içinde hangi dalın seçildiğine göre doldurulur.
         _process_blind(image, image_path, tiles_dir, report)
 
     # Özet istatistikler
@@ -153,6 +156,7 @@ def _process_blind(
     # kendi bloğuna ayrılıp minik çöp tile'lara doğranmasını önler.
     frame_grid = detect_frame_grid(arr, bg_color=sheet_bg)
     if frame_grid is not None:
+        report["route"] = "frame_grid"
         block_entry = _process_block(
             _full_image_block(arr), 0, source_path, tiles_dir, report, sheet_bg, None,
             precomputed_grid=frame_grid,
@@ -169,6 +173,9 @@ def _process_blind(
         and full_grid.rows * full_grid.cols >= 2
         and not has_split
     )
+
+    # Tespit rotasını kaydet (teşhis için): tam-görsel grid mi, kör-CC mi?
+    report["route"] = "full_image_grid" if use_full_image else "blind_cc"
 
     if use_full_image:
         blocks = [_full_image_block(arr)]

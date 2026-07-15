@@ -22,8 +22,8 @@ from tilescribe.config import (
     CONSENSUS_FIT_THRESHOLD,
     CONSENSUS_MIN_ISLAND_DIM,
     CONSENSUS_MIN_ISLANDS,
+    CONSENSUS_MIN_TILE_SIZE,
     GRID_FROM_TILE_CONFIDENCE,
-    MIN_TILE_DIM,
 )
 
 from .base import GridDetectionResult, candidate_cell_sizes
@@ -99,7 +99,9 @@ def compute_grid_consensus(
 
     scored: list[tuple[int, float, int]] = []  # (T, ratio, count)
     for tile_size in candidate_cell_sizes(sheet_w, sheet_h):
-        if tile_size < MIN_TILE_DIM:
+        # Küçük T'de fit toleransı vacuous olur (bkz. CONSENSUS_MIN_TILE_SIZE):
+        # sahte 8px konfeti dilimlemesini kaynağında eler.
+        if tile_size < CONSENSUS_MIN_TILE_SIZE:
             continue
         count = sum(1 for (w, h) in real if _fits_tile(w, h, tile_size)[0])
         ratio = count / total

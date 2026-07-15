@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from tilescribe.config import MAX_FRAME_CELLS, MIN_TILE_DIM, STANDARD_TILE_SIZES
 
 
@@ -41,3 +43,48 @@ def candidate_cell_sizes(w: int, h: int) -> list[int]:
                 if cell >= MIN_TILE_DIM:
                     sizes.add(cell)
     return sorted(sizes)
+
+
+def autocorr_period(profile: np.ndarray) -> int:
+    """Gradyan projeksiyon profilinin otokorelasyonundan TEMEL periyodu tahmin et.
+
+    Aday-tarama (candidate_cell_sizes) yalnız görselin tam bölenlerini üretir;
+    kenarında birkaç px artık margin olan sheet'lerde gerçek boyut hiçbir bölen
+    olmayabilir. Otokorelasyon ise periyodu doğrudan sinyalin kendinden çıkarır:
+    parça-sabit bir grid'de profil, tile adımında (pitch) kendini tekrar eder;
+    bu tekrar otokorelasyonun ilk belirgin tepesindedir.
+
+    Ölçek bağımsızdır ve harmonikleri temelden ayırır: 2T'de de tepe olur ama
+    İLK anlamlı tepe temel periyottur (T), 2T değil. Böylece aday havuzuna gerçek
+    boyut da eklenir; margin'li sheet'lerde "hiçbir bölen uymuyor" durumu düzelir.
+
+    Returns:
+        Temel periyot (px) veya güvenilir tepe yoksa 0.
+    """
+    n = len(profile)
+    if n < 2 * MIN_TILE_DIM:
+        return 0
+    # DC bileşenini (ortalama parlaklık) çıkar; sadece SALINIM otokorelasyona girsin.
+    sig = profile.astype(np.float64) - float(profile.mean())
+    if not np.any(sig):
+        return 0
+    # Tam otokorelasyon (yalnız non-negatif gecikmeler); lag=0 enerjiye normalize.
+    full = np.correlate(sig, sig, mode="full")
+    acf = full[n - 1 :]
+    zero = acf[0]
+    if zero <= 0:
+        return 0
+    acf = acf / zero
+
+    # İlk belirgin yerel tepe: MIN_TILE_DIM'den başlayıp komşularından büyük ve
+    # yeterince güçlü (>=0.3) ilk lag. Bu, en küçük tekrar adımı = temel periyottur.
+    best_lag = 0
+    best_val = 0.3  # zayıf/gürültü tepelerini ele
+    upper = min(n // 2, n - 1)
+    for lag in range(MIN_TILE_DIM, upper):
+        v = acf[lag]
+        if v >= best_val and v >= acf[lag - 1] and v >= acf[lag + 1]:
+            best_lag = lag
+            best_val = v
+            break
+    return best_lag

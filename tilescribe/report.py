@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tilescribe.diagnostics import build_diagnostics, render_diagnostics_markdown
 from tilescribe.models import BatchSummary, SheetSummary
 
 
@@ -67,8 +68,16 @@ def build_batch_report(
     }
 
 
-def write_batch_report(output_root: Path, reports: list[dict], input_root: Path) -> None:
-    """Birleşik raporu yalnızca çıktı köküne yaz."""
+def write_batch_report(output_root: Path, reports: list[dict], input_root: Path) -> dict:
+    """Birleşik raporu (envanter) + teşhis (karar-odaklı özet) çıktı köküne yaz.
+
+    Yazılan dosyalar:
+      - rapor.json / rapor.md  → tam envanter (mevcut davranış, korunur).
+      - teshis.json / teshis.md → kompakt, paylaşıma uygun teşhis (rota + slice
+        kararı dağılımı + sınıra düşen kararların dikkat listesi + eşik snapshot).
+
+    Döner: teşhis sözlüğü (CLI kompakt özeti buradan basar).
+    """
     batch = build_batch_report(reports, output_root, input_root)
     json_path = output_root / "rapor.json"
     with open(json_path, "w", encoding="utf-8") as f:
@@ -76,6 +85,14 @@ def write_batch_report(output_root: Path, reports: list[dict], input_root: Path)
 
     md_path = output_root / "rapor.md"
     md_path.write_text(render_batch_markdown_report(batch), encoding="utf-8")
+
+    diagnostics = build_diagnostics(batch)
+    with open(output_root / "teshis.json", "w", encoding="utf-8") as f:
+        json.dump(diagnostics, f, indent=2, ensure_ascii=False)
+    (output_root / "teshis.md").write_text(
+        render_diagnostics_markdown(diagnostics), encoding="utf-8"
+    )
+    return diagnostics
 
 
 def write_single_report(out_dir: Path, report: dict) -> None:

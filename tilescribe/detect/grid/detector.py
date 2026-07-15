@@ -12,7 +12,7 @@ import numpy as np
 from tilescribe.config import GRID_MIN_CONFIDENCE, GRID_OK_CONFIDENCE, MIN_TILE_DIM
 from tilescribe.image_utils import AUTO_DETECT, content_mask, empty_lines_from_mask
 
-from .base import GridDetectionResult, candidate_cell_sizes
+from .base import GridDetectionResult, autocorr_period, candidate_cell_sizes
 
 
 def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult:
@@ -37,11 +37,20 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
     col_grad = _axis_gradient_profile(pixels, mask, axis=1)
     row_grad = _axis_gradient_profile(pixels, mask, axis=0)
 
+    # Otokorelasyon adayları: tam bölen olmayan (margin'li) gerçek boyutlar da
+    # denensin diye profilin kendi periyodunu aday havuzuna ekle (bkz. base.autocorr_period).
+    ac_col = autocorr_period(col_grad)
+    ac_row = autocorr_period(row_grad)
+    candidates = set(candidate_cell_sizes(w, h))
+    for period in (ac_col, ac_row):
+        if period >= MIN_TILE_DIM:
+            candidates.add(period)
+
     best: GridDetectionResult | None = None
     best_score = -1.0
     best_energy = -1.0
 
-    for tile_size in candidate_cell_sizes(w, h):
+    for tile_size in sorted(candidates):
         # Minimum 8x8 kuralı: 8'den küçük tile denenmez
         if tile_size < MIN_TILE_DIM:
             continue
@@ -85,6 +94,19 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
             # farklarında bile (edge_evidence yetersizken) doğru boyutu seçtirir.
             energy = _grid_energy_ratio(col_grad, row_grad, tile_size, padding, rows, cols)
 
+            # Harmonik cezası: bu boyut gerçek tile'ın 2 (veya daha fazla) katı mı?
+            # 2T pitch'inde HER sınır aynı zamanda T'nin de sınırıdır → enerji yine
+            # sınırlara denk gelir ve 2T yanlışlıkla yüksek skor alır (klasik
+            # harmonik takma-ad). Ara sınırlarda (T konumları, 2T'nin hücre içi)
+            # da güçlü enerji varsa gerçek periyot daha incedir → boyutu cezalandır.
+            subharm = _grid_subharmonic_ratio(col_grad, row_grad, tile_size, padding, rows, cols)
+
+            # Otokorelasyon uyum bonusu: içerik bu periyotta ≥3 kez NET tekrar
+            # ediyorsa (temel periyot), bu güçlü bir "gerçek grid" kanıtıdır ve
+            # alt-harmonik (T/2) tuzağını kırar — 8px ile 16px eşit puana yakınken
+            # autocorr 16px'i öne çıkarır (gutter'sız bağlı tileset'lerde kritik).
+            autocorr_bonus = _autocorr_match_bonus(period, rows, cols, ac_col, ac_row)
+
             # Yatay/dikey şerit görsellerde tek satır/sütun grid'ini tercih et
             aspect = w / max(h, 1)
             strip_bonus = 0.0
@@ -100,6 +122,8 @@ def detect_grid(pixels: np.ndarray, bg_color=AUTO_DETECT) -> GridDetectionResult
                 + edge_evidence * 0.2
                 + energy * 0.35
                 + strip_bonus
+                + autocorr_bonus
+                - subharm * 0.4
             )
 
             # Eşitlikte gradyan enerjisi yüksek olanı (doğru pitch) tercih et —
@@ -198,6 +222,112 @@ def _grid_energy_ratio(
     return sum(parts) / len(parts)
 
 
+def _axis_subharmonic_ratio(profile: np.ndarray, period: int, cells: int) -> float:
+    """Bir eksende ARA sınırların (hücre ortası) taşıdığı enerji oranı.
+
+    period = 2T ise, T konumları (her hücrenin ortası) gerçek tile sınırlarıdır ve
+    güçlü enerji taşır. Bu fonksiyon o ara konumlardaki tepe enerjisini toplam
+    enerjiye oranlar. Doğru (temel) periyotta hücre ortası düz alandır → ~0;
+    katlanmış periyotta yüksek → çağıran taraf boyutu cezalandırır.
+    """
+    if cells < 1 or period < 2 * MIN_TILE_DIM or period % 2 != 0:
+        return 0.0
+    length = len(profile)
+    total = float(profile.sum()) + 1e-9
+    half = period // 2
+    mid_energy = 0.0
+    hits = 0
+    for k in range(cells):
+        m = k * period + half  # hücre ortası (2T'nin böleceği ara sınır)
+        if 0 < m < length:
+            mid_energy += float(profile[max(0, m - 1) : min(length, m + 2)].max())
+            hits += 1
+    if hits == 0:
+        return 0.0
+    return min(1.0, mid_energy / total)
+
+
+def _grid_subharmonic_ratio(
+    col_grad: np.ndarray,
+    row_grad: np.ndarray,
+    tile_size: int,
+    padding: int,
+    rows: int,
+    cols: int,
+) -> float:
+    """Bölünen eksenlerdeki ara-sınır (hücre ortası) enerji oranlarının ortalaması.
+
+    Yüksek değer, seçili tile_size'ın gerçek periyodun bir KATI olduğuna işaret
+    eder (harmonik takma-ad). Padding'li grid'lerde hücre ortası kavramı güvenilir
+    değildir; bu yüzden yalnız padding=0 durumunda uygulanır.
+    """
+    if padding != 0:
+        return 0.0
+    period = tile_size
+    parts: list[float] = []
+    if cols > 1:
+        parts.append(_axis_subharmonic_ratio(col_grad, period, cols))
+    if rows > 1:
+        parts.append(_axis_subharmonic_ratio(row_grad, period, rows))
+    if not parts:
+        return 0.0
+    return sum(parts) / len(parts)
+
+
+def _autocorr_axis_match(period: int, ac: int, cells: int) -> bool:
+    """Bir eksenin grid periyodu, otokorelasyon periyoduyla (≥3 tekrar) uyuşuyor mu?
+
+    ≥3 net tekrar şarttır: tek sprite'ta böyle bir periyodik imza yoktur, bu yüzden
+    bu sinyal yanlışlıkla tek sprite'ı dilimletmez — yalnız gerçek tekrar eden grid'i
+    ödüllendirir.
+    """
+    if ac <= 0 or cells < 3:
+        return False
+    tol = max(2, period // 10)
+    return abs(period - ac) <= tol
+
+
+def _autocorr_match_bonus(period: int, rows: int, cols: int, ac_col: int, ac_row: int) -> float:
+    """Bölünen eksenlerden en az biri autocorr temel periyoduyla uyuşuyorsa bonus."""
+    if (cols > 1 and _autocorr_axis_match(period, ac_col, cols)) or (
+        rows > 1 and _autocorr_axis_match(period, ac_row, rows)
+    ):
+        return 0.25
+    return 0.0
+
+
+def _autocorr_reliability(
+    col_grad: np.ndarray,
+    row_grad: np.ndarray,
+    grid: GridDetectionResult,
+) -> float:
+    """Otokorelasyon güvenilirlik kanalı (grid_reliability'nin 3. sinyali).
+
+    Gutter'sız, bağlı (tek CC) bir tileset'te gutter kanıtı ve sınır-enerjisi zayıf
+    kalır (ör. çit/terrain), ama içerik NET bir temel periyotta ≥3 kez tekrar ederse
+    bu başlı başına güçlü bir "gerçek grid" kanıtıdır. Her iki eksende de uyum tam
+    güven, tek eksende (şerit) eşiğin hemen üstü verir. Tek sprite'larda periyodik
+    tekrar olmadığından (≥3 tekrar şartı) tetiklenmez.
+    """
+    period = grid.tile_width + grid.padding
+    ac_col = autocorr_period(col_grad)
+    ac_row = autocorr_period(row_grad)
+    matches = 0
+    axes = 0
+    if grid.cols > 1:
+        axes += 1
+        if _autocorr_axis_match(period, ac_col, grid.cols):
+            matches += 1
+    if grid.rows > 1:
+        axes += 1
+        if _autocorr_axis_match(period, ac_row, grid.rows):
+            matches += 1
+    if matches == 0:
+        return 0.0
+    # Tek eksen uyumu (şerit) 0.82, iki eksen 0.85 — ikisi de FLOOR (0.8) üstü.
+    return 0.85 if matches >= 2 else 0.82
+
+
 def grid_reliability(pixels: np.ndarray, grid: GridDetectionResult, bg_color=AUTO_DETECT) -> float:
     """Bir grid'in "gerçek grid" olma güvenilirliği (0-1).
 
@@ -222,7 +352,10 @@ def grid_reliability(pixels: np.ndarray, grid: GridDetectionResult, bg_color=AUT
     energy = _grid_energy_ratio(
         col_grad, row_grad, grid.tile_width, grid.padding, grid.rows, grid.cols
     )
-    return max(gutter, energy)
+    # 3. sinyal: içerik bu boyutta ≥3 kez net tekrar ediyorsa (autocorr), gutter'sız
+    # bağlı tileset'lerde bile "gerçek grid" güvencesi verir (bkz. _autocorr_reliability).
+    autocorr_ch = _autocorr_reliability(col_grad, row_grad, grid)
+    return max(gutter, energy, autocorr_ch)
 
 
 def _interior_gap_evidence(

@@ -106,6 +106,13 @@ silueti ayrı bir bloğa bölüyordu. Bu dedektör bunun yerine:
    dolu hücresi** olmalı ve hücrelerin **çoğu dolu** olmalı. Bu, "tek bir obje
    büyük/uzun bir tuvalde yüzünce sahte grid" hatasını (tek ikon → 1×4, tek bina
    → 1×2) engeller.
+4. **Alt-grid guard'ı** (`_cells_hold_subgrid`): Gerçek bir animasyon frame'i
+   **tek silüettir**. Bir aday frame hücresi hücre başına çok sayıda bağımsız
+   bileşen (CC) **ve** içinde daha ince bir tekrar periyodu barındırıyorsa, bu bir
+   frame değil bir **alt-grid'dir** (ör. 16px ekin koleksiyonu, kaba 2×1 hücrelere
+   sıkışıyor) → frame-grid reddedilir, `detect_grid`/CC yolu ince yapıyı devralır.
+   İki koşul birlikte gerekir: Explosion gibi meşru animasyonlar (hücre başına ~1
+   silüet, alt-periyot yok) etkilenmez.
 
 Bulunursa tüm görsel tek blok olarak, her dolu hücre bir animasyon frame'i
 olacak şekilde kesilir.
@@ -118,6 +125,16 @@ Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bul
   (8,12,16,24,32,48,64) **artık tek kaynak değil**. Buna ek olarak görselin
   genişlik/yüksekliğini 2..64 hücreye tam bölen boyutlar da aday olur → yüksek
   çözünürlüklü (128/192/256px) tile'lar da denenir.
+- **Otokorelasyon adayı** (`autocorr_period`): Aday-tarama yalnız *tam bölenleri*
+  üretir; kenarında birkaç px artık margin olan sheet'lerde gerçek boyut hiçbir
+  bölen olmayabilir. Bu yüzden gradyan projeksiyon profilinin **otokorelasyonu**
+  hesaplanır ve ilk belirgin tepe (temel periyot) aday havuzuna eklenir — periyodu
+  doğrudan sinyalin kendinden, ölçek ve margin bağımsız çıkarır.
+- **Harmonik cezası** (`_grid_subharmonic_ratio`): Gerçek tile 16px ise, 2T=32px'in
+  *her* sınırı aynı zamanda 16'nın da sınırıdır → enerji yine sınırlara oturur ve
+  32 yanlışlıkla yüksek puan alır (klasik harmonik takma-ad). Ara sınırlarda (hücre
+  ortası = 2T'nin böleceği ek sınırlar) da güçlü enerji varsa gerçek periyot daha
+  incedir; skordan `subharm * 0.4` düşülerek **temel periyot** seçtirilir.
 - **Kanıt skorlaması**: Her aday `(tile_size, padding)` için:
   - *padding kanıtı* — tile'lar arası boşlukların periyodik tam-şeffaf olması,
   - *iç gutter kanıtı* (`_interior_gap_evidence`) — iç sınırların boş satır/
@@ -133,8 +150,15 @@ Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bul
 ### 4. Güvenilirlik kapısı — tek sprite koruması
 
 Grid tespiti bir boyut bulsa bile, bunun **gerçek bir grid** olduğuna dair
-güvenilir kanıt aranır. Güvenilirlik **üç kanalın en büyüğüdür**:
-`max(gutter kanıtı, gradyan-enerji oranı, global konsensüs)` (bkz. bölüm 5).
+güvenilir kanıt aranır. Güvenilirlik **dört kanalın en büyüğüdür**:
+`max(gutter kanıtı, gradyan-enerji oranı, otokorelasyon, global konsensüs)`.
+
+Dördüncü kanal (`_autocorr_reliability`) gutter'sız **bağlı** (tek CC) tileset'ler
+için kritiktir: çit/terrain gibi sheet'lerde gutter yok ve sınır-enerjisi zayıftır,
+ama içerik NET bir temel periyotta **≥3 kez tekrar ederse** bu başlı başına güçlü
+bir "gerçek grid" kanıtıdır. ≥3 tekrar şartı tek sprite'ları korur (tek bir sprite'ta
+periyodik tekrar yoktur). Aynı otokorelasyon sinyali `detect_grid` skoruna da bonus
+verir; böylece alt-harmonik (8px) yerine temel periyot (16px) seçilir (bkz. bölüm 5).
 Aşağıdaki durumların herhangi biri varsa blok **dilimlenmez**, içeriğe kırpılmış
 tek sprite olarak kaydedilir:
 
@@ -182,7 +206,13 @@ başına güçlü, üçüncü bir kanıt kanalıdır.
    1'e çöker. Onun yerine aday tile boyutları (`_candidate_cell_sizes`) tek tek
    denenir; her T için kaç adanın T'nin katına **tolerans içinde** oturduğu
    sayılır (`detect_grid`'deki `tol = max(3, T//8)` mantığı).
-2. **Kabul kapıları:** en az **3 ada**, adaların **≥ %75'i** T'ye uymalı.
+2. **Kabul kapıları:** en az **3 ada**, adaların **≥ %75'i** T'ye uymalı **ve
+   T ≥ 16px** (`CONSENSUS_MIN_TILE_SIZE`). Bu son kapı kritik: küçük T'de fit
+   toleransı (CC-kırpma ~2-3px) periyodun büyük bir kesri olur (T=8'de ±3px =
+   %37.5) → neredeyse her ada "8'in katı" sayılır ve konsensüs anlamsızca
+   ateşler; ör. yıkık bina sprite'ı 8px konfetiye doğranırdı. Tolerans ancak
+   periyodun küçük bir kesriyken bilgi taşır → sahte küçük-T elenirken gerçek
+   yüksek çözünürlüklü terrain (64/96/192px) etkilenmez.
 3. **Karar:** tekil en yüksek uyum oranını veren T seçilir (kesin). Örn. karışık
    terrain sheet'te 64px'lik adalar T=128'i eler → T=64 tek başına 1.0 alır.
 4. **Belirsizlik (uniform-blok):** tüm adalar aynı boyuttaysa 64/96/192 gibi
@@ -215,6 +245,13 @@ bağlanırlığı sinyalleriyle blok tipini belirler:
   (autotile/blob). Boyut bilinen bir kalıba uysa **ve** hücreler görsel olarak
   bağlıysa kalıp uygulanır; sadece boyut uyuyor diye zorlanmaz.
 - **Tek sprite / belirsiz** — yukarıdakiler yoksa.
+
+Dosya-adı ipuçları (`ANIMATION_NAME_KEYWORDS` / `TILESET_NAME_KEYWORDS`, config'te)
+tip tespitine yalnız **zayıf bir ön-bilgi** katar; asla tek başına belirleyici
+değildir (geometri + siluet + bağlanırlık sinyalleriyle birleşir). Eşleşme **token
+bazlıdır**: ad harf-dışı ayraçlardan bölünüp tam token aranır, böylece "su" gibi
+kısa kelimeler "sunset" içinde yanlış eşleşmez. Listeler **çok dilli** (İngilizce +
+Türkçe) ve config'ten genişletilebilir.
 
 ### 7. İsimlendirme ve kalıp kütüphanesi (`pattern_library.py`)
 
@@ -296,6 +333,39 @@ yapabilirsiniz. Her raporda `source_file` (girdi) ve `output_dir` (çıktı)
 alanları da bulunur.
 
 ---
+
+## Teşhis çıktısı (`teshis.json` + `teshis.md`)
+
+`rapor.json` bir **envanterdir** ("ne üretildi"): kaç tile, kaçı isimlendi. Ama bir
+koşuyu değerlendirmek / paylaşmak için asıl gereken **"neden bu karar verildi ve
+nerede tereddüt edildi"**. Bu yüzden her koşu ayrıca kompakt, karar-odaklı bir
+teşhis üretir (çıktı kökünde `teshis.json` + paste-dostu `teshis.md`):
+
+- **Tekrarlanabilirlik başlığı** — sürüm + kritik eşiklerin anlık görüntüsü
+  (`grid_reliability_floor`, `consensus_*` …). Bir çıktı paylaşıldığında hangi kod
+  ve parametreyle üretildiği belli olur.
+- **Tespit rotası dağılımı** — her sheet hangi yoldan geçti: `metadata` /
+  `frame_grid` / `full_image_grid` / `blind_cc`. Bir hatayı teşhisin ilk adımı.
+- **Slice kararı dağılımı** — `sliced` / `consensus_sliced` / `single_sprite` /
+  `consensus_uncertain` / `belirsiz_grid` blok sayıları.
+- **Dilimlenen blok güveni** — min/ortalama + banda göre dağılım.
+- **Dikkat listesi** — geliştirme için en değerli kısım; iki önceliğe ayrılır:
+  - **Gözden geçir (review)** — gerçek anomaliler: **sınıra düşen kararlar**
+    (güvenilirlik kapısının hemen altında kalıp tek-sprite bırakılan bloklar =
+    "aslında dilimlenmeli miydi?" adayları), belirsiz grid'ler, konsensüs
+    belirsizlikleri, dilimlenip kalıbı bilinmeyen (konsensüs-dışı) tileset'ler.
+  - **Bilgi (info)** — beklenen Faz 3 devirleri: konsensüs ile doğru dilimlenmiş
+    ama bilinen kalıba oturmayan terrain parçaları. Anomali değildir; ana listeyi
+    şişirmesin diye ayrı tutulur.
+
+  Her kayıt kanıt skorları (`rel`, `cons`) + tek satır gerekçe taşır. Near-miss
+  bayrağı yalnız yeterince büyük bloklarda (`NEAR_MISS_MIN_BLOCK_DIM`) gösterilir:
+  küçük ikon/dekor sprite'larında reliability doğası gereği gürültülüdür ve tek-
+  sprite kararı neredeyse her zaman doğrudur, bu yüzden bunlar öne çıkarılmaz.
+  4400-tile'lık bir pakette elle bulunamayacak sınır durumlarını süzer.
+
+CLI koşu sonunda bu teşhisin tek-bakış özetini de basar. Küçük ve odaklı olduğu
+için `teshis.md`, sonuçları tartışmak üzere doğrudan paylaşmaya uygundur.
 
 ## Rapordaki güven skorları
 
@@ -442,6 +512,22 @@ python tests/test_refine.py      # Faz 3
 python tests/test_adjacency.py   # Faz 4
 ```
 
+### Değerlendirme harness'ı (`tilescribe.eval`)
+
+Eşiklerin ("0.8 güvenilirlik kapısı", harmonik cezası, konsensüs) hangi yönde
+çalıştığını **ölçülebilir** kılmak için bilinen-doğru (ground-truth) sentetik bir
+corpus üzerinde slice/no-slice **precision/recall** ve **tile-boyut doğruluğu**
+raporlanır. Hem regresyon kalkanı (`tests/test_improvements.py`) hem yeniden
+kalibrasyon zeminidir:
+
+```bash
+python -m tilescribe.eval.benchmark      # veya: tilescribe-eval
+```
+
+Corpus karar sınırını bilinçle zorlar: harmonik tuzağı (2T), gutter'sız güçlü-sınırlı
+grid, margin'li grid, tek sprite (blob/bina). Bir eşik kıpırdayınca hangi vakanın
+kaydığı tek satırda görünür.
+
 `test_pipeline.py` sentetik görsellerle 7 senaryoyu doğrular:
 
 1. 3×3 (9 tile) basit blob — net eşleşme, yüksek güven
@@ -547,7 +633,13 @@ geçerli):
 3. **Toleranslı kenar imzası (0.70 / cezalı 0.50)** — kalıpsız/örneksiz tile'lar
    için. Kenar-benzerlik eşiği kalıp verisiyle **kalibre edilir**; tam eşitlik
    YASAK (kontur/dithering toleransı); düz-renk kenar tuzağı `low_variance_edge`
-   ile işaretlenir.
+   ile işaretlenir. Benzerlik metriği **alpha-duyarlıdır** (`edge_similarity`):
+   aynı RGB'ye sahip olsa bile *dolu* bir kenar ile *şeffaf* bir kenar yan yana
+   gelince süreklilik kopar → uyumsuz sayılır; iki şeffaf kenar ise mate olur.
+   Ayrıca her kenar için **toleranslı ayrık soket kodu** (`edge_socket`) üretilir
+   (`edge_sockets` alanı): sabit uzunlukta, kaba nicemlenmiş, alpha-duyarlı bir
+   imza — exporter'ların kalibrasyonsuz, tutarlı "kenar tipi eşitliği" yapmasına
+   olanak tanır.
 
 Kanallar çelişirse (kalıp "yasak" ama piksel "izin") çift `celiski_log.json`'a
 yazılır — sessizce yutulmayan bedava kalite kontrol. Yalnız `tileset` tipli bloklar

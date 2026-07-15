@@ -84,6 +84,20 @@ CONSENSUS_MIN_ISLAND_DIM = 16
 # Komşu hücreler ortak sınırda birbirine değmiyorsa kalıp zorla uygulanmaz.
 PATTERN_CONNECTIVITY_THRESHOLD = 0.5
 
+# Dosya adı ipuçları (tip tespitine ZAYIF ön-bilgi katar; tek başına belirleyici
+# DEĞİLDİR — geometri + siluet + bağlanırlık sinyalleriyle birleşir). Eşleşme
+# token bazlıdır (adı harf-dışı karakterlerden bölüp tam token arar), böylece
+# "su" gibi kısa kelimeler "sunset" içinde yanlış eşleşmez; ≥5 harfli kelimeler
+# ayrıca substring olarak da aranır ("anim" → "animation"). Çok dilli genişletilebilir.
+ANIMATION_NAME_KEYWORDS = (
+    "run", "walk", "attack", "idle", "anim", "jump", "death", "fx",
+    "kosu", "yuru", "yurume", "saldiri", "zipla", "olum", "hareket",
+)
+TILESET_NAME_KEYWORDS = (
+    "tileset", "terrain", "tile", "autotile", "ground", "grass", "water",
+    "arazi", "zemin", "cim", "cimen", "toprak", "doseme",
+)
+
 
 # --- Faz 3 (refine/io / resolve_uncertain) ---------------------------------
 

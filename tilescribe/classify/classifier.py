@@ -6,6 +6,7 @@ Faz 3 için vision model hook'u classify_tile() olarak bırakıldı.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -13,7 +14,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from tilescribe.config import PATTERN_CONNECTIVITY_THRESHOLD
+from tilescribe.config import (
+    ANIMATION_NAME_KEYWORDS,
+    PATTERN_CONNECTIVITY_THRESHOLD,
+    TILESET_NAME_KEYWORDS,
+)
 from tilescribe.detect.grid import GridDetectionResult
 from tilescribe.image_utils import AUTO_DETECT, content_mask
 from tilescribe.naming import derive_base_name, sanitize_label
@@ -175,6 +180,23 @@ def _classify_tile_with_client(
 # --- Tip tespiti (tileset vs animasyon) ---
 
 
+def _name_keyword_score(name_lower: str, keywords: tuple[str, ...], weight: float = 0.35) -> float:
+    """Dosya adında geçen her anahtar kelime için `weight` biriktir.
+
+    Eşleşme token bazlıdır: ad harf/rakam dışı ayraçlardan bölünüp tam token'lar
+    aranır ("run" ∈ {"character","run"}). Kısa kelimelerin gövde içinde yanlış
+    eşleşmesini (ör. "su" → "sunset") böyle önleriz. ≥4 harfli kelimeler ayrıca
+    substring olarak da aranır ki bitişik adlar yakalansın ("anim" → "animation",
+    "tile" → "tileset"); 3 harf ve altı ("run", "fx", "cim") yalnız tam token'dır.
+    """
+    tokens = {t for t in re.split(r"[^a-z0-9]+", name_lower) if t}
+    score = 0.0
+    for kw in keywords:
+        if kw in tokens or (len(kw) >= 4 and kw in name_lower):
+            score += weight
+    return score
+
+
 def detect_sheet_type(
     grid: GridDetectionResult,
     tile_pixels_list: list[tuple[int, int, np.ndarray]],
@@ -188,16 +210,10 @@ def detect_sheet_type(
     rows, cols = grid.rows, grid.cols
     name_lower = source_name.lower()
 
-    # Dosya adı ipuçları
-    anim_keywords = ("run", "walk", "attack", "idle", "anim", "_fx", "jump", "death")
-    tileset_keywords = ("tileset", "terrain", "tile", "autotile", "ground", "grass", "water")
-
-    for kw in anim_keywords:
-        if kw in name_lower:
-            anim_score += 0.35
-    for kw in tileset_keywords:
-        if kw in name_lower:
-            tileset_score += 0.35
+    # Dosya adı ipuçları (config'ten; çok dilli genişletilebilir). Token bazlı
+    # eşleşme kısa kelimelerin ("su") gövde içinde yanlış eşleşmesini önler.
+    anim_score += _name_keyword_score(name_lower, ANIMATION_NAME_KEYWORDS)
+    tileset_score += _name_keyword_score(name_lower, TILESET_NAME_KEYWORDS)
 
     # Grid şekli: az satır, çok sütun → animasyon
     if rows <= 4 and cols >= rows * 2:

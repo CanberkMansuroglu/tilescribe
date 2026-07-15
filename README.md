@@ -118,6 +118,16 @@ Bağımsız bir blok için doğru tile boyutunu ve padding'i kanıta dayalı bul
   (8,12,16,24,32,48,64) **artık tek kaynak değil**. Buna ek olarak görselin
   genişlik/yüksekliğini 2..64 hücreye tam bölen boyutlar da aday olur → yüksek
   çözünürlüklü (128/192/256px) tile'lar da denenir.
+- **Otokorelasyon adayı** (`autocorr_period`): Aday-tarama yalnız *tam bölenleri*
+  üretir; kenarında birkaç px artık margin olan sheet'lerde gerçek boyut hiçbir
+  bölen olmayabilir. Bu yüzden gradyan projeksiyon profilinin **otokorelasyonu**
+  hesaplanır ve ilk belirgin tepe (temel periyot) aday havuzuna eklenir — periyodu
+  doğrudan sinyalin kendinden, ölçek ve margin bağımsız çıkarır.
+- **Harmonik cezası** (`_grid_subharmonic_ratio`): Gerçek tile 16px ise, 2T=32px'in
+  *her* sınırı aynı zamanda 16'nın da sınırıdır → enerji yine sınırlara oturur ve
+  32 yanlışlıkla yüksek puan alır (klasik harmonik takma-ad). Ara sınırlarda (hücre
+  ortası = 2T'nin böleceği ek sınırlar) da güçlü enerji varsa gerçek periyot daha
+  incedir; skordan `subharm * 0.4` düşülerek **temel periyot** seçtirilir.
 - **Kanıt skorlaması**: Her aday `(tile_size, padding)` için:
   - *padding kanıtı* — tile'lar arası boşlukların periyodik tam-şeffaf olması,
   - *iç gutter kanıtı* (`_interior_gap_evidence`) — iç sınırların boş satır/
@@ -215,6 +225,13 @@ bağlanırlığı sinyalleriyle blok tipini belirler:
   (autotile/blob). Boyut bilinen bir kalıba uysa **ve** hücreler görsel olarak
   bağlıysa kalıp uygulanır; sadece boyut uyuyor diye zorlanmaz.
 - **Tek sprite / belirsiz** — yukarıdakiler yoksa.
+
+Dosya-adı ipuçları (`ANIMATION_NAME_KEYWORDS` / `TILESET_NAME_KEYWORDS`, config'te)
+tip tespitine yalnız **zayıf bir ön-bilgi** katar; asla tek başına belirleyici
+değildir (geometri + siluet + bağlanırlık sinyalleriyle birleşir). Eşleşme **token
+bazlıdır**: ad harf-dışı ayraçlardan bölünüp tam token aranır, böylece "su" gibi
+kısa kelimeler "sunset" içinde yanlış eşleşmez. Listeler **çok dilli** (İngilizce +
+Türkçe) ve config'ten genişletilebilir.
 
 ### 7. İsimlendirme ve kalıp kütüphanesi (`pattern_library.py`)
 
@@ -442,6 +459,22 @@ python tests/test_refine.py      # Faz 3
 python tests/test_adjacency.py   # Faz 4
 ```
 
+### Değerlendirme harness'ı (`tilescribe.eval`)
+
+Eşiklerin ("0.8 güvenilirlik kapısı", harmonik cezası, konsensüs) hangi yönde
+çalıştığını **ölçülebilir** kılmak için bilinen-doğru (ground-truth) sentetik bir
+corpus üzerinde slice/no-slice **precision/recall** ve **tile-boyut doğruluğu**
+raporlanır. Hem regresyon kalkanı (`tests/test_improvements.py`) hem yeniden
+kalibrasyon zeminidir:
+
+```bash
+python -m tilescribe.eval.benchmark      # veya: tilescribe-eval
+```
+
+Corpus karar sınırını bilinçle zorlar: harmonik tuzağı (2T), gutter'sız güçlü-sınırlı
+grid, margin'li grid, tek sprite (blob/bina). Bir eşik kıpırdayınca hangi vakanın
+kaydığı tek satırda görünür.
+
 `test_pipeline.py` sentetik görsellerle 7 senaryoyu doğrular:
 
 1. 3×3 (9 tile) basit blob — net eşleşme, yüksek güven
@@ -547,7 +580,13 @@ geçerli):
 3. **Toleranslı kenar imzası (0.70 / cezalı 0.50)** — kalıpsız/örneksiz tile'lar
    için. Kenar-benzerlik eşiği kalıp verisiyle **kalibre edilir**; tam eşitlik
    YASAK (kontur/dithering toleransı); düz-renk kenar tuzağı `low_variance_edge`
-   ile işaretlenir.
+   ile işaretlenir. Benzerlik metriği **alpha-duyarlıdır** (`edge_similarity`):
+   aynı RGB'ye sahip olsa bile *dolu* bir kenar ile *şeffaf* bir kenar yan yana
+   gelince süreklilik kopar → uyumsuz sayılır; iki şeffaf kenar ise mate olur.
+   Ayrıca her kenar için **toleranslı ayrık soket kodu** (`edge_socket`) üretilir
+   (`edge_sockets` alanı): sabit uzunlukta, kaba nicemlenmiş, alpha-duyarlı bir
+   imza — exporter'ların kalibrasyonsuz, tutarlı "kenar tipi eşitliği" yapmasına
+   olanak tanır.
 
 Kanallar çelişirse (kalıp "yasak" ama piksel "izin") çift `celiski_log.json`'a
 yazılır — sessizce yutulmayan bedava kalite kontrol. Yalnız `tileset` tipli bloklar

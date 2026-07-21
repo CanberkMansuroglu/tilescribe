@@ -26,6 +26,8 @@ from tilescribe.config import UNCERTAIN_THRESHOLD
 # Faz 1-2'nin ürettiği rapor dosyalarının sabit adları
 REPORT_NAME = "rapor.json"
 CHANGE_LOG_NAME = "faz3_degisiklik_log.json"
+# Yerel VLM'in HAM yanıtlarının incelenebilir logu (her satır bir çağrı — JSONL)
+MODEL_LOG_NAME = "faz3_model_log.jsonl"
 
 # Faz 3'te işlenmeye aday tile durumları (belirsiz_grid bloklar bunun dışında,
 # çünkü onların dilimlenmiş bir PNG'si yok — bilinçli olarak atlanır)
@@ -140,6 +142,24 @@ def append_change_log(run_dir: Path, entry: dict) -> None:
 def now_iso() -> str:
     """UTC zaman damgası (ISO 8601) — log kayıtları için."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def append_model_log(run_dir: Path, entry: dict) -> None:
+    """Yerel VLM'in ham yanıtını incelenebilir JSONL loguna ekle (her satır bir çağrı).
+
+    JSONL (satır başına bir JSON) kullanılır: append ucuzdur ve bir satır bozulsa
+    bile diğerleri okunabilir kalır. Bu bir DEBUG/inceleme logudur; rapor.json'u
+    veya karar mantığını etkilemez.
+    """
+    run_dir = Path(run_dir)
+    log_path = run_dir / MODEL_LOG_NAME
+    try:
+        line = json.dumps(entry, ensure_ascii=False)
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        # Log yazımı hiçbir zaman ana akışı bozmamalı — sessizce geç.
+        pass
 
 
 # --- rapor.json format soyutlaması (tek-sheet / batch) ---

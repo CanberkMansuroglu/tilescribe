@@ -16,10 +16,19 @@ from __future__ import annotations
 import argparse
 import base64
 import io
+import math
 import sys
+import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from tilescribe.config import (
+    PHASE3_MAX_TILES_PER_CALL,
+    PHASE3_NUM_CTX,
+    PHASE3_STREAM,
+    PHASE3_THINK,
+)
 from tilescribe.refine.contact_sheet import TileCell, build_contact_sheet
 from tilescribe.naming import build_new_name, sanitize_label
 from tilescribe.refine.ollama import (
@@ -31,10 +40,12 @@ from tilescribe.refine.ollama import (
 )
 from tilescribe.refine.io import (
     append_change_log,
+    append_model_log,
     atomic_write_json,
     is_uncertain_tile,
     iter_sheets,
     load_report,
+    MODEL_LOG_NAME,
     now_iso,
     resolve_tiles_dir,
     safe_rename,
@@ -142,19 +153,155 @@ def _encode_pil(img) -> str:
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
+def _kisa_isimler(isimler: list[str], limit: int = 6) -> str:
+    """Tile adlarını okunur biçimde kısalt (çok uzunsa '+N tane' ekle)."""
+    if len(isimler) <= limit:
+        return ", ".join(isimler)
+    return ", ".join(isimler[:limit]) + f", +{len(isimler) - limit} tane"
+
+
+def _generate_with_progress(
+    client,
+    prompt: str,
+    images_b64: list[str],
+    print_fn,
+) -> tuple[str, float, str]:
+    """Modeli çağır; beklerken/akarken canlı geri bildirim bas.
+
+    İnteraktif konsolda (print_fn builtin print) ve client stream destekliyorsa
+    (PHASE3_STREAM açık) yanıt CANLI akıtılır: önce "bekleniyor" saniye sayacı,
+    ilk token gelince modelin düşünme (💭) ve cevap (📝) metni parça parça basılır.
+    Aksi halde (MCP/test/stream kapalı) tek parça beklenir ve süre yazılır.
+
+    Döner: (ham_yanit, gecen_saniye, thinking_metni)
+    """
+    interaktif = print_fn is print
+    stream_var = (
+        interaktif and PHASE3_STREAM and hasattr(client, "generate_stream")
+    )
+
+    if stream_var:
+        return _generate_streaming(client, prompt, images_b64)
+
+    # --- Akışsız yol: arka planda çağır, (interaktifse) saniye sayacı göster ---
+    sonuc: dict = {}
+
+    def worker() -> None:
+        try:
+            sonuc["text"] = client.generate(prompt, images_b64)
+        except BaseException as exc:  # noqa: BLE001 - ana iş parçacığında yeniden fırlatılır
+            sonuc["error"] = exc
+
+    t = threading.Thread(target=worker, daemon=True)
+    baslangic = time.monotonic()
+    t.start()
+
+    if interaktif:
+        while t.is_alive():
+            gecen = time.monotonic() - baslangic
+            print(f"\r      \u23f3 bekleniyor... {gecen:5.1f} sn", end="", flush=True)
+            t.join(timeout=0.5)
+        gecen = time.monotonic() - baslangic
+        print(f"\r      \u2713 yanıt geldi: {gecen:5.1f} sn{' ' * 12}")
+    else:
+        t.join()
+        gecen = time.monotonic() - baslangic
+        print_fn(f"      yanıt geldi: {gecen:.1f} sn")
+
+    if "error" in sonuc:
+        raise sonuc["error"]
+    return sonuc.get("text", ""), gecen, ""
+
+
+def _generate_streaming(client, prompt: str, images_b64: list[str]) -> tuple[str, float, str]:
+    """Canlı stream: 'bekleniyor' sayacı → token geldikçe 💭 düşünme / 📝 cevap.
+
+    Stream arka plan iş parçacığında okunur; ana thread ilk token'a kadar saniye
+    sayar, sonra gelen parçaları anında ekrana basar. Döner: (yanit, sure, thinking).
+    """
+    import queue
+
+    kuyruk: "queue.Queue" = queue.Queue()
+    tut: dict = {}
+
+    def on_delta(kind: str, text: str) -> None:
+        kuyruk.put((kind, text))
+
+    def worker() -> None:
+        try:
+            yanit, dusunce = client.generate_stream(prompt, images_b64, on_delta=on_delta)
+            tut["yanit"] = yanit
+            tut["thinking"] = dusunce
+        except BaseException as exc:  # noqa: BLE001 - ana thread'de yeniden fırlatılır
+            tut["error"] = exc
+        finally:
+            kuyruk.put(None)  # bitiş işareti
+
+    t = threading.Thread(target=worker, daemon=True)
+    baslangic = time.monotonic()
+    t.start()
+
+    basladi = False
+    son_kind = None
+    while True:
+        try:
+            item = kuyruk.get(timeout=0.25)
+        except queue.Empty:
+            if not basladi:
+                gecen = time.monotonic() - baslangic
+                print(f"\r      \u23f3 bekleniyor... {gecen:5.1f} sn", end="", flush=True)
+            continue
+
+        if item is None:
+            break
+
+        kind, text = item
+        if not basladi:
+            # 'bekleniyor' satırını temizle
+            print("\r" + " " * 40 + "\r", end="", flush=True)
+            basladi = True
+        if kind != son_kind:
+            baslik = "\n      \U0001f4ad düşünüyor: " if kind == "thinking" else "\n      \U0001f4dd cevap: "
+            print(baslik, end="", flush=True)
+            son_kind = kind
+        print(text, end="", flush=True)
+
+    t.join()
+    gecen = time.monotonic() - baslangic
+    print(f"\n      \u2713 tamamlandı: {gecen:5.1f} sn")
+
+    if "error" in tut:
+        raise tut["error"]
+    return tut.get("yanit", ""), gecen, tut.get("thinking", "")
+
+
 def _build_prompt(flagged_numbers: list[int], strict: bool = False) -> str:
-    """Local modele gönderilecek prompt — sadece belirsiz numaraları iste."""
+    """Local modele gönderilecek prompt — sadece belirsiz numaraları iste.
+
+    Prompt bilinçli olarak GÖRSELE bağlar (model "resmi göremiyorum" halüsinasyonuna
+    düşmesin), tek bir somut örnekle KATEGORİ önyargısı (ör. hep 'grass') yaratmaz,
+    ve KISA cevap + istenen HER numara için tam bir kayıt ister (uzun uzun düşünüp
+    döngüye girmesin).
+    """
     numaralar = ", ".join(f"#{n}" for n in flagged_numbers)
     satirlar = [
-        "Bu numaralı contact sheet bir tileset/sprite bloğundan alınmış tile'ları gösteriyor.",
-        f"SADECE şu numaralı tile'lar için kısa, snake_case bir isim öner: {numaralar}",
-        "Diğer (numarasız veya sorulmayan) tile'lar yalnızca komşuluk bağlamı içindir; onları etiketleme.",
-        "Emin değilsen label olarak \"bilmiyorum\" yaz ve confidence'ı düşük ver.",
+        "Sana bir contact sheet GÖRSELİ verildi: numaralı bir tile (karo) ızgarası.",
+        "GÖRSELE BAK. Her karonun sol-üst köşesinde #N biçiminde bir numara yazıyor; "
+        "kırmızı kutulu numaralar senin etiketleyeceklerin.",
+        f"Yalnızca şu numaralı karolara, GÖRDÜĞÜN içeriğe göre kısa snake_case bir isim ver: {numaralar}",
+        "Numarasız/sorulmayan karolar sadece komşuluk bağlamıdır; onları ETİKETLEME.",
+        "Uzun uzun düşünme; her karoya doğrudan bak ve tek bir isim ver. "
+        "İstenen HER numara için tam olarak bir kayıt döndür.",
+        "İsim gördüğün nesneyi betimlesin (ör. içeriğe göre kısa bir ad). "
+        "Gerçekten seçemiyorsan o karonun label'ını \"bilmiyorum\" yap, confidence'ı düşük ver.",
         "Yanıt olarak SADECE şu şemada bir JSON dizisi döndür, başka HİÇBİR metin ekleme:",
-        '[{"tile_number": 3, "label": "grass_top_left_corner", "confidence": 0.8}]',
+        '[{"tile_number": <numara>, "label": "<kisa_snake_case_ad>", "confidence": <0.0-1.0>}]',
     ]
     if strict:
-        satirlar.insert(0, "ÖNEMLİ: Cevabın SADECE geçerli bir JSON dizisi olsun; markdown, açıklama veya kod bloğu YOK.")
+        satirlar.insert(
+            0,
+            "ÖNEMLİ: Cevabın SADECE geçerli bir JSON dizisi olsun; markdown, açıklama veya kod bloğu YOK.",
+        )
     return "\n".join(satirlar)
 
 
@@ -162,56 +309,162 @@ def _classify_block_with_model(
     group: BlockGroup,
     client,
     print_fn,
+    max_per_call: int = PHASE3_MAX_TILES_PER_CALL,
+    log_fn=None,
 ) -> dict[int, dict]:
-    """Bir bloğu contact sheet olarak modele sor; {tile_number: cevap} döndür.
+    """Bloğun belirsizlerini modele sor; {id(tile): cevap} döndür.
 
-    Parse edilemezse promptu sertleştirip 1 kez daha dener; yine olmazsa boş
-    dict döner (çağıran bloğun tamamını cloud kuyruğuna alır).
+    Belirsiz sayısı `max_per_call`'ı aşarsa, tek dev contact sheet yerine
+    belirsizler parçalara bölünüp her parça AYRI çağrılır. Böylece model her
+    seferinde küçük, geçerli bir JSON üretir (çıktı kesilmesi/bozulması azalır)
+    ve çağrılar hızlanır. Parça başına bir parça bozulsa bile yalnız o parça
+    çözümsüz kalır — koca blok değil.
+
+    Eşleme güvenliği: cevap, contact sheet'teki blok-içi numaradan tile'a, oradan
+    da `id(tile)` anahtarına çevrilir (numaralar parçalar arasında tekrarlanabilir;
+    id benzersizdir).
     """
-    # Blok içi yerel numaralandırma (izole çağrı)
+    max_per_call = max(1, int(max_per_call))
+    flagged = group.uncertain
+    single_call = len(flagged) <= max_per_call
+
+    if single_call:
+        # Tek çağrı: tüm blok bağlam olarak gönderilir (komşuluk ipucu korunur),
+        # yalnız belirsizler etiketlenmek üzere işaretlenir.
+        chunks: list[list[dict]] = [list(flagged)]
+    else:
+        chunks = [
+            list(flagged[i : i + max_per_call])
+            for i in range(0, len(flagged), max_per_call)
+        ]
+
+    answers_by_id: dict[int, dict] = {}
+    for chunk_index, chunk in enumerate(chunks):
+        # Tek çağrıda bağlam = tüm blok; parçalı modda görseli küçük tutmak için
+        # bağlam = yalnız parçanın kendi tile'ları (kompakt, kareye yakın yerleşim).
+        context_tiles = group.all_tiles if single_call else chunk
+        cevaplar = _ask_model_for_chunk(
+            group, context_tiles, chunk, single_call, client, print_fn,
+            log_fn=log_fn,
+            chunk_label=f"{chunk_index + 1}/{len(chunks)}",
+        )
+        if cevaplar is None:
+            if len(chunks) > 1:
+                print_fn(
+                    f"    ! Blok {group.block_id} parça {chunk_index + 1}/{len(chunks)}: "
+                    f"model çıktısı bozuk → bu parça cloud kuyruğuna"
+                )
+            else:
+                print_fn(
+                    f"    ! Blok {group.block_id}: model çıktısı 2. denemede de bozuk "
+                    f"→ cloud kuyruğuna"
+                )
+            continue
+        answers_by_id.update(cevaplar)
+
+    return answers_by_id
+
+
+def _ask_model_for_chunk(
+    group: BlockGroup,
+    context_tiles: list[dict],
+    targets: list[dict],
+    keep_layout: bool,
+    client,
+    print_fn,
+    log_fn=None,
+    chunk_label: str = "1/1",
+) -> dict[int, dict] | None:
+    """Tek bir contact sheet çağrısı: {id(tile): cevap} döndür (parse olmazsa None).
+
+    context_tiles: sheet'e girecek tüm tile'lar (bağlam dahil).
+    targets:       yalnızca etiketlenmesi istenen (belirsiz) tile'lar.
+    keep_layout:   True ise tile'ların gerçek row/col'u korunur (bağlam anlamlı);
+                   False ise kompakt kareye-yakın yeni bir yerleşim kullanılır
+                   (parçalı modda görseli küçük tutar).
+    """
+    target_ids = {id(t) for t in targets}
+
+    if keep_layout:
+        layout = [(t.get("row", 0), t.get("col", 0)) for t in context_tiles]
+    else:
+        ncols = max(1, math.ceil(math.sqrt(len(context_tiles))))
+        layout = [(idx // ncols, idx % ncols) for idx in range(len(context_tiles))]
+
     numara_map: dict[int, dict] = {}
     cells: list[TileCell] = []
-    for i, tile in enumerate(group.all_tiles, start=1):
-        flagged = tile in group.uncertain
+    for i, tile in enumerate(context_tiles, start=1):
+        r, c = layout[i - 1]
         cells.append(
             TileCell(
                 number=i,
                 path=group.tiles_dir / tile["name"],
-                row=tile.get("row", 0),
-                col=tile.get("col", 0),
-                flagged=flagged,
+                row=r,
+                col=c,
+                flagged=id(tile) in target_ids,
             )
         )
         numara_map[i] = tile
 
     flagged_numbers = [c.number for c in cells if c.flagged]
+    # İncelenebilirlik için: hangi numara hangi tile dosyasına denk geliyor
+    sorulan = {n: numara_map[n]["name"] for n in flagged_numbers}
     sheet_img = build_contact_sheet(cells, highlight_flagged=False)
     img_b64 = _encode_pil(sheet_img)
 
     for deneme, strict in enumerate((False, True)):
         prompt = _build_prompt(flagged_numbers, strict=strict)
-        ham = client.generate(prompt, [img_b64])
+
+        # Ne gönderildiğini bas: blok/parça, kaç tile ve isimleri (kısaltılmış)
+        deneme_etiket = " (sıkı tekrar)" if strict else ""
+        print_fn(
+            f"    → Blok {group.block_id} parça {chunk_label}{deneme_etiket}: "
+            f"{len(sorulan)} tile soruluyor → {_kisa_isimler(list(sorulan.values()))}"
+        )
+
+        ham, gecen, thinking = _generate_with_progress(client, prompt, [img_b64], print_fn)
         cevaplar = parse_label_json(ham)
+
+        # Ham yanıtı (+ varsa thinking) incelenebilir loga yaz (her deneme ayrı kayıt)
+        if log_fn is not None:
+            log_fn(
+                {
+                    "zaman": now_iso(),
+                    "block_id": group.block_id,
+                    "sheet_index": group.sheet_index,
+                    "parca": chunk_label,
+                    "deneme": deneme + 1,
+                    "strict": strict,
+                    "sure_sn": round(gecen, 2),
+                    "sorulan": {str(k): v for k, v in sorulan.items()},
+                    "thinking": thinking or None,
+                    "ham_yanit": ham,
+                    "parse_ok": cevaplar is not None,
+                    "cevaplar": cevaplar,
+                }
+            )
+
         if cevaplar is not None:
-            # tile_number -> cevap sözlüğü
-            return {
-                int(c["tile_number"]): c
-                for c in cevaplar
-                if isinstance(c.get("tile_number"), (int, float))
-            }
+            sonuc: dict[int, dict] = {}
+            for c in cevaplar:
+                no = c.get("tile_number")
+                if isinstance(no, (int, float)):
+                    tile = numara_map.get(int(no))
+                    if tile is not None:
+                        sonuc[id(tile)] = c
+            print_fn(f"      ↳ {len(sonuc)}/{len(sorulan)} tile için cevap ayrıştırıldı")
+            return sonuc
+
         if deneme == 0:
-            print_fn(f"    ! JSON parse edilemedi, daha sıkı promptla tekrar deneniyor")
+            print_fn("    ! JSON parse edilemedi, daha sıkı promptla tekrar deneniyor")
+        else:
+            # İkinci denemede de bozuksa ham yanıtı konsola da bas (kısaltarak)
+            ozet = (ham or "").strip().replace("\n", " ")
+            if len(ozet) > 300:
+                ozet = ozet[:300] + "…"
+            print_fn(f"    ! Ham model yanıtı (parse edilemedi): {ozet or '<boş>'}")
 
-    print_fn(f"    ! Blok {group.block_id}: model çıktısı 2. denemede de bozuk → cloud kuyruğuna")
-    return {}
-
-
-def _numara_to_tile(numara_map: dict[int, dict], no) -> dict | None:
-    """Model cevabındaki tile_number'ı (int/float) tile kaydına eşle."""
-    try:
-        return numara_map.get(int(no))
-    except (TypeError, ValueError):
-        return None
+    return None
 
 
 # --- Ana akış ---
@@ -222,8 +475,12 @@ def resolve_run(
     client,
     model_name: str,
     print_fn=print,
+    max_per_call: int = PHASE3_MAX_TILES_PER_CALL,
 ) -> dict:
     """Faz 3 çekirdek akışı — test edilebilir (client enjekte edilir).
+
+    max_per_call: tek VLM çağrısında sorulacak en fazla belirsiz tile (bkz.
+    PHASE3_MAX_TILES_PER_CALL). 1 → tek-tek mod (debug).
 
     Döner: özet sözlüğü (toplam/çözülen/kuyruk sayıları).
     """
@@ -246,6 +503,10 @@ def resolve_run(
     cozulemeyen: list[tuple[BlockGroup, dict]] = []  # (grup, tile) — cloud'a gidecek
     local_cozuldu = 0
 
+    # Yerel modelin HAM yanıtları incelenebilir bir loga yazılır (faz3_model_log.jsonl)
+    def log_fn(entry: dict) -> None:
+        append_model_log(run_dir, entry)
+
     # Ollama erişilemezse local adımı tümden atla, hepsini cloud'a al
     ollama_var = _guvenli_is_available(client)
     if not ollama_var:
@@ -261,7 +522,9 @@ def resolve_run(
 
         print_fn(f"  Blok {group.block_id}: {len(group.uncertain)} belirsiz tile modele soruluyor")
         try:
-            cevaplar = _classify_block_with_model(group, client, print_fn)
+            cevaplar = _classify_block_with_model(
+                group, client, print_fn, max_per_call=max_per_call, log_fn=log_fn
+            )
         except OllamaUnavailableError as exc:
             # Çalışma ortasında bağlantı koptu — kalanları cloud'a al, çökme yok
             print_fn(f"    ! Ollama bağlantısı koptu: {exc}")
@@ -270,21 +533,27 @@ def resolve_run(
             cozulemeyen.extend((group, t) for t in group.uncertain)
             continue
 
-        # Blok içi numara → tile eşlemesini yeniden kur (contact sheet ile aynı sıra)
-        numara_map = {i: t for i, t in enumerate(group.all_tiles, start=1)}
-
+        # Cevaplar tile kimliğine (id) göre eşlenir — parça numaraları çakışsa bile güvenli
         for tile in group.uncertain:
-            # Bu tile'ın blok içi numarasını bul
-            no = next((i for i, t in numara_map.items() if t is tile), None)
-            cevap = cevaplar.get(no) if no is not None else None
+            cevap = cevaplar.get(id(tile))
+            label = (cevap or {}).get("label", "")
+            conf = float((cevap or {}).get("confidence", 0.0))
 
-            if cevap and _is_accepted(cevap.get("label", ""), float(cevap.get("confidence", 0.0))):
+            if cevap and _is_accepted(label, conf):
                 yeni_ad = _kabul_et(
                     run_dir, group, tile, cevap, model_name, kullanilan_adlar
                 )
-                print_fn(f"    ✓ #{no} → {yeni_ad}")
+                print_fn(f"    \u2713 {tile['name']} → {yeni_ad}  (güven {conf:.2f})")
                 local_cozuldu += 1
             else:
+                # Neden kabul edilmedi? (cevap yok / düşük güven / 'bilmiyorum')
+                if not cevap:
+                    neden = "model bu tile'a cevap vermedi"
+                elif conf < UNCERTAIN_THRESHOLD:
+                    neden = f"güven düşük ({conf:.2f} < {UNCERTAIN_THRESHOLD})"
+                else:
+                    neden = f"kabul edilmeyen etiket ('{sanitize_label(label) or label}')"
+                print_fn(f"    \u2717 {tile['name']} → cloud kuyruğuna ({neden})")
                 cozulemeyen.append((group, tile))
 
     # Çözülemeyenler için manuel cloud kuyruğu hazırla
@@ -296,6 +565,9 @@ def resolve_run(
     save_report(run_dir, data)
 
     _ozet_bas(print_fn, run_dir, toplam_belirsiz, local_cozuldu, cloud_sayisi, atlanan_grid)
+    model_log = run_dir / MODEL_LOG_NAME
+    if model_log.exists():
+        print_fn(f"  Yerel model ham yanıt logu: {model_log}")
     return {
         "toplam_belirsiz": toplam_belirsiz,
         "local_cozuldu": local_cozuldu,
@@ -310,6 +582,41 @@ def _guvenli_is_available(client) -> bool:
         return bool(client.is_available())
     except Exception:
         return False
+
+
+def auto_resolve_if_available(
+    run_dir: Path,
+    model: str = DEFAULT_MODEL,
+    host: str = DEFAULT_HOST,
+    print_fn=print,
+    max_per_call: int = PHASE3_MAX_TILES_PER_CALL,
+    num_ctx: int = PHASE3_NUM_CTX,
+    think: bool = PHASE3_THINK,
+) -> dict | None:
+    """analyze sonrası otomatik Faz 3: Ollama erişilebilirse belirsizleri çöz.
+
+    Davranış (kullanıcı kuralı): "belirsizler varsa VE Ollama'ya erişilebiliyorsa
+    sor; erişemiyorsa sorma".
+
+    - Ollama erişilebilir → `resolve_run` çağrılır (yerel model + çözülemeyenler
+      için cloud kuyruğu). Özet sözlüğü döner.
+    - Ollama erişilemez → HİÇBİR ŞEY yapılmaz (cloud kuyruğu bile üretilmez),
+      nazik bir not basılır ve None döner. Belirsizler rapor.json'da olduğu gibi
+      kalır; kullanıcı istediğinde `resolve_uncertain.py` ile sonradan çözebilir.
+    """
+    run_dir = Path(run_dir)
+    client = OllamaClient(model=model, host=host, num_ctx=num_ctx, think=think)
+    if not _guvenli_is_available(client):
+        print_fn(
+            f"Ollama erişilemiyor ({host}) — belirsizler VLM'e sorulmadan bırakıldı. "
+            f"Sonra çözmek için: python resolve_uncertain.py <run>"
+        )
+        return None
+
+    print_fn(f"Ollama erişilebilir → belirsizler {model} ile çözülüyor...")
+    return resolve_run(
+        run_dir, client, model, print_fn=print_fn, max_per_call=max_per_call
+    )
 
 
 def _kabul_et(
@@ -468,6 +775,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run_dir", help="Faz 1-2 çıktı run klasörü (rapor.json + tiles/ içermeli)")
     parser.add_argument("--model", default=DEFAULT_MODEL, help=f"Ollama model (varsayılan: {DEFAULT_MODEL})")
     parser.add_argument("--host", default=DEFAULT_HOST, help=f"Ollama host (varsayılan: {DEFAULT_HOST})")
+    parser.add_argument(
+        "--max-tiles-per-call",
+        type=int,
+        default=PHASE3_MAX_TILES_PER_CALL,
+        help=(
+            "Tek VLM çağrısında sorulacak en fazla belirsiz tile "
+            f"(varsayılan: {PHASE3_MAX_TILES_PER_CALL}). 1 → tek-tek (debug)."
+        ),
+    )
+    parser.add_argument(
+        "--num-ctx",
+        type=int,
+        default=PHASE3_NUM_CTX,
+        help=(
+            "VLM context penceresi (num_ctx). Ollama'nın 4096 varsayılanı contact "
+            f"sheet + JSON için düşük kalır (varsayılan: {PHASE3_NUM_CTX})."
+        ),
+    )
+    parser.add_argument(
+        "--think",
+        action="store_true",
+        help="Modelin 'düşünme' (thinking) çıktısını iste ve stream'de göster "
+             "(varsayılan KAPALI; yavaşlatır, sadece hata ayıklama için).",
+    )
     args = parser.parse_args(argv)
 
     run_dir = Path(args.run_dir).resolve()
@@ -475,9 +806,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Hata: klasör bulunamadı: {run_dir}", file=sys.stderr)
         return 1
 
-    client = OllamaClient(model=args.model, host=args.host)
+    client = OllamaClient(
+        model=args.model, host=args.host, num_ctx=args.num_ctx, think=args.think
+    )
     try:
-        resolve_run(run_dir, client, args.model)
+        resolve_run(run_dir, client, args.model, max_per_call=args.max_tiles_per_call)
     except FileNotFoundError as exc:
         print(f"Hata: {exc}", file=sys.stderr)
         return 1

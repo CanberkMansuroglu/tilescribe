@@ -8,12 +8,14 @@ __pycache__/
 .venv/
 venv/
 
-# Üretilmiş analiz çıktıları ve Faz 3 artıkları
-assets/output/
+# Üretilmiş analiz çıktıları ve Faz 3 artıkları (klasör repoda kalır, içerik gitmez)
+assets/output/*
+!assets/output/.gitkeep
 *.tmp
 
-# Kaynak asset'ler (telif riski — repoya konmaz)
-assets/input/
+# Kaynak asset'ler (telif riski — içerik repoya konmaz, klasör kalır)
+assets/input/*
+!assets/input/.gitkeep
 
 # OS / editör
 .DS_Store

@@ -90,6 +90,38 @@ PATTERN_CONNECTIVITY_THRESHOLD = 0.5
 # confidence bu eşiğin ALTINDA olan tile'lar belirsiz sayılır (plan gereği).
 UNCERTAIN_THRESHOLD = 0.6
 
+# Faz 3'te tek bir VLM çağrısında sorulacak en fazla belirsiz tile sayısı.
+# Bir blokta bundan çok belirsiz varsa, contact sheet parçalara bölünüp her parça
+# ayrı çağrılır. Tek dev çağrı modelin geçerli JSON üretememesine (çıktı kesilmesi)
+# ve aşırı yavaşlığa yol açar; küçük parçalar hem güvenilir JSON hem hız sağlar.
+# 1 yapılırsa "tek tek" mod olur (debug için ideal; komşuluk bağlamı olmaz).
+PHASE3_MAX_TILES_PER_CALL = 12
+
+# Yerel VLM çağrısında kullanılacak context penceresi (num_ctx). Ollama'nın VRAM
+# tabanlı varsayılanı (12GB'da 4096) contact sheet görsel token'ları + JSON çıktısı
+# için DÜŞÜK kalır → çıktı kesilip bozuk JSON'a, hatta görsel token'ları aşınca
+# sunucu 500'üne yol açar. 8192 çoğu durum için güvenli; 12GB VRAM'e rahat sığar
+# (kv cache ~1.1 GiB). Gerekirse artırılabilir (VRAM ve gecikme artar).
+PHASE3_NUM_CTX = 8192
+
+# Tek çağrıda üretilecek EN FAZLA token (num_predict). Varsayılan model DÜŞÜNMEZ,
+# yani doğrudan JSON döner; parça başına ~12 tile'lık JSON ~250-400 token, 2048
+# fazlasıyla yeter ve kazara uzun çıktıya karşı emniyet sağlar.
+# UYARI: "thinking" modeli (ör. qwen3-vl:8b) kullanırsanız reasoning bu tavanı
+# yiyip JSON'ı aç bırakır; o modeli zorunlu kullanacaksanız bunu 8192+ yapın.
+PHASE3_NUM_PREDICT = 2048
+
+# İnteraktif konsolda modelin yanıtını CANLI (stream) göster. Kapalıysa yanıt tek
+# parça beklenir (eski davranış). MCP/test gibi non-interaktif yerlerde otomatik
+# olarak stream KULLANILMAZ (stdout/protokol kirlenmesin diye).
+PHASE3_STREAM = True
+
+# Modelin "düşünme" (thinking) çıktısını iste (ve stream'de göster). VARSAYILAN
+# KAPALI: thinking bu toplu sınıflandırma işinde yavaşlatır ve num_predict tavanını
+# reasoning'e harcayıp JSON'ı yarıda bırakabilir. Yalnız hata ayıklarken `--think`
+# ile açılır. Model thinking desteklemezse istek nazikçe think'siz tekrar denenir.
+PHASE3_THINK = False
+
 
 # --- Faz 4 (komşuluk/adjacency çıkarımı) -----------------------------------
 

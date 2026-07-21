@@ -20,12 +20,18 @@ dev = [
     "pytest>=7.0",
     "ruff>=0.4",
 ]
+# Faz 5 — MCP sunucusu (Cursor/AI entegrasyonu). Sadece MCP kullanılacaksa
+# `pip install -e ".[mcp]"` ile kurulur; çekirdek pipeline bundan bağımsızdır.
+mcp = [
+    "mcp>=1.0",
+]
 
 [project.scripts]
 tilescribe = "tilescribe.analyze:main"
 tilescribe-resolve = "tilescribe.refine.resolve:main"
 tilescribe-apply = "tilescribe.refine.apply_answers:main"
 tilescribe-adjacency = "tilescribe.adjacency.extract:main"
+tilescribe-mcp = "tilescribe.mcp_server:main"
 
 [tool.setuptools.packages.find]
 include = ["tilescribe*"]

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tilescribe": {
+      "command": "python",
+      "args": ["-m", "tilescribe.mcp_server"],
+      "cwd": "c:\\Users\\canbe\\Desktop\\tilescribe"
+    }
+  }
+}

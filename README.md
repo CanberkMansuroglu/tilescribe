@@ -253,7 +253,17 @@ python analyze.py Tilemap_Flat
 
 # Bir klasördeki tüm görseller (alt klasörler dahil)
 python analyze.py "Tiny Swords (Update 010)"
+
+# Belirsizler için otomatik VLM çözümünü kapat (yalnız Faz 1-2)
+python analyze.py Tilemap_Flat.png --no-resolve
+
+# Otomatik çözümde farklı model/host kullan
+python analyze.py Tilemap_Flat.png --model gemma3:12b --host http://localhost:11434
 ```
+
+> Analiz bitince belirsiz tile varsa ve Ollama erişilebilirse belirsizler
+> otomatik olarak yerel VLM'e sorulur (bkz. [Faz 3](#faz-3--belirsizleri-çözme-vision-model--manuel-cloud)).
+> Ollama kapalıysa bu adım sessizce atlanır.
 
 - **Girdi:** `assets/input/` altındaki dosya veya klasör adı (tam yol gerekmez).
   Desteklenen uzantılar: `.png`, `.webp`, `.gif`, `.bmp`.
@@ -457,18 +467,47 @@ python tests/test_adjacency.py   # Faz 4
 
 ## Faz 3 — Belirsizleri çözme (vision model + manuel cloud)
 
-Faz 1-2'nin `rapor.json`'unda düşük güvenle işaretlenmiş tile'lar, ayrı ve
-**opsiyonel** bir CLI aracıyla çözülür. Faz 1-2 akışı bağımsız çalışmaya devam
-eder; Faz 3 mevcut bir çıktı klasörünün üzerine rafine edici bir adım olarak
-eklenir. Mantık iki kademelidir:
+Faz 1-2'nin `rapor.json`'unda düşük güvenle işaretlenmiş tile'lar Faz 3'te çözülür.
 
-1. **Yerel model** — aynı bloktaki belirsizler tek bir numaralı **contact
-   sheet** görselinde birleştirilir ve tek promptta yerel bir Ollama
-   vision-language modeline (varsayılan `qwen2.5vl:7b`) sorulur. Model yeterli
-   güvenle (`>= 0.6`) isim verirse tile yeniden adlandırılır.
+> **Otomatik tetikleme:** `analyze.py` (ve MCP `analyze` aracı) çalışması bitince,
+> **belirsiz tile varsa ve yerel Ollama VLM'ine erişilebiliyorsa** bu adım
+> otomatik çalışır. Ollama'ya **erişilemiyorsa hiç sorulmaz** — belirsizler
+> `rapor.json`'da olduğu gibi kalır (cloud kuyruğu da üretilmez). Böylece Faz 1-2
+> ağ/Ollama olmadan da bağımsız çalışır. Otomatik adımı atlamak için
+> `analyze.py <girdi> --no-resolve`; farklı model/host için `--model` / `--host`.
+> Mevcut bir çıktı klasörünü sonradan elle çözmek için `resolve_uncertain.py`
+> hâlâ kullanılabilir.
+
+Mantık iki kademelidir:
+
+1. **Yerel model** — aynı bloktaki belirsizler numaralı bir **contact sheet**
+   görselinde birleştirilip yerel bir Ollama vision-language modeline (varsayılan
+   `qwen2.5vl:7b`) sorulur. Model yeterli güvenle (`>= 0.6`) isim verirse tile
+   yeniden adlandırılır.
+   - **Model seçimi (önemli):** Faz 3 için **düşünmeyen** (non-thinking) bir VLM
+     kullanın. `qwen3-vl:8b` "thinking" varyantıdır; düşünme **kapatılamaz**, her
+     çağrıda binlerce token reasoning üretip JSON'ı aç bırakır ve çağrı başına
+     ~80-90 sn sürer. Varsayılan `qwen2.5vl:7b` doğrudan JSON döner (hızlı,
+     güvenilir). Yine de denemek isterseniz: `--model qwen3-vl:8b` (ve gerekiyorsa
+     `PHASE3_NUM_PREDICT`'i 8192+ yapın).
+   - **Parçalama (chunking):** Bir blokta çok fazla belirsiz varsa (ör. 156)
+     hepsini tek dev contact sheet + tek promptta sormak modelin geçerli JSON
+     üretememesine (çıktı kesilir/bozulur) ve aşırı yavaşlığa yol açar. Bu yüzden
+     belirsizler `PHASE3_MAX_TILES_PER_CALL` (varsayılan **12**) boyutunda
+     parçalara bölünüp her parça ayrı çağrılır — hem güvenilir JSON hem hız; bir
+     parça bozulsa yalnız o parça cloud'a gider, koca blok değil. Değeri **1**
+     yapmak "tek-tek" mod verir (debug için ideal; komşuluk bağlamı olmaz).
+     CLI: `--max-tiles-per-call N` (hem `analyze.py` hem `resolve_uncertain.py`).
+   - **Context penceresi (`num_ctx`):** Ollama'nın VRAM-tabanlı varsayılanı (12GB'da
+     **4096**) contact sheet'in görsel token'ları + JSON çıktısı için düşük kalır —
+     çıktı kesilip bozuk JSON'a, hatta görsel token'ları context'i aşınca sunucu
+     **500**'üne yol açar. Bu yüzden istek başına `num_ctx` (varsayılan
+     `PHASE3_NUM_CTX = 8192`) gönderilir; 12GB VRAM'e rahat sığar. CLI: `--num-ctx N`.
 2. **Manuel cloud kuyruğu** — model emin olamazsa tile zorla isimlendirilmez;
-   `faz3_cloud_kuyrugu/` altında Claude/ChatGPT'ye yapıştırılabilir hazır bir
-   soru metni + cevap şablonu üretilir. İnsan cevabı geri beslenir.
+   `faz3_cloud_kuyrugu/` altında Claude/ChatGPT gibi **büyük bulut modellerine**
+   elle yapıştırılabilir hazır bir soru metni + görsel + cevap şablonu üretilir
+   (otomatik API çağrısı yoktur). İnsan cevabı `apply_cloud_answers.py` ile geri
+   beslenir.
 
 ### Kurulum (Faz 3 ek gereksinimi)
 
@@ -492,6 +531,9 @@ python resolve_uncertain.py assets/output/Tilemap_Flat_20260705_052310/
 # Farklı/daha hafif model ile
 python resolve_uncertain.py <run> --model gemma3:4b
 
+# Tek-tek sor (debug — her tile ayrı çağrı, net eşleme)
+python resolve_uncertain.py <run> --max-tiles-per-call 1
+
 # 2) sorular.md'yi Claude/ChatGPT'ye yapıştır, cevap_sablonu.json'ı doldur, sonra:
 python apply_cloud_answers.py <run> <run>/faz3_cloud_kuyrugu/cevap_sablonu.json
 ```
@@ -499,6 +541,40 @@ python apply_cloud_answers.py <run> <run>/faz3_cloud_kuyrugu/cevap_sablonu.json
 Her değişiklik (eski isim → yeni isim, kaynak, zaman) `faz3_degisiklik_log.json`
 içinde izlenir. `rapor.json` ve log **atomik** yazılır; isim çakışmasında
 dosyalar `_2/_3` ekiyle korunur; araç **idempotent**tir.
+
+Ayrıca yerel modelin **ham yanıtları** incelenebilir bir JSONL loguna yazılır:
+`faz3_model_log.jsonl` (her satır bir çağrı: blok/parça, sorulan tile'lar, süre,
+varsa **thinking** metni, ham metin yanıt, parse edilip edilmediği ve ayrıştırılmış
+cevaplar). Bu bir debug/inceleme logudur; karar mantığını veya `rapor.json`'u
+etkilemez. Parse başarısız olursa ham yanıtın kısaltılmış hali konsola da basılır.
+
+### Canlı akış (stream) ve "düşünme" (thinking)
+
+İnteraktif terminalde VLM çözümü **canlı** ilerler: çağrı yapılırken bir
+`⏳ bekleniyor... Xs` sayacı döner; ilk token gelince (thinking açıksa) modelin
+`💭 düşünüyor:` çıktısı ve ardından `📝 cevap:` metni **parça parça** ekrana akar,
+en sonda `✓ tamamlandı: Xs` süresi basılır. Stream yalnızca interaktif konsolda
+kullanılır; MCP/otomasyon gibi yerlerde yanıt tek parça beklenir.
+
+- **Thinking varsayılan KAPALIDIR.** Reasoning bu toplu sınıflandırma işinde işi
+  yavaşlatır ve üretim tavanını (`num_predict`) düşünmeye harcayıp JSON'ı yarıda
+  bırakabilir; ayrıca bazı VLM'ler belirsiz görevde "resmi göremiyorum" gibi
+  sayıklayıp döngüye girer. Sadece hata ayıklarken açın:
+  `analyze.py <girdi> --think` (veya `resolve_uncertain.py <klasör> --think`).
+  Model thinking desteklemiyorsa istek nazikçe think'siz tekrar denenir.
+- Her çağrı `num_predict` (varsayılan `PHASE3_NUM_PREDICT=1024`) ile tavanlanır;
+  bu, modelin sonsuza dek "düşünmesini"/sayıklamasını engeller.
+- Stream'i tamamen kapatmak için `tilescribe/config.py` içindeki `PHASE3_STREAM`
+  bayrağını `False` yapın; thinking varsayılanı `PHASE3_THINK` ile ayarlanır.
+
+> **Ollama bağlam penceresi (context length):** Ollama düşük VRAM'de context'i
+> 4096'ya düşürebilir; bu contact sheet + JSON için yetersiz kalıp bozuk çıktıya
+> yol açar. TileScribe her çağrıda `num_ctx`'i (varsayılan `PHASE3_NUM_CTX=8192`)
+> zorlar, yani kod tarafında bu güvence altındadır. İsterseniz Ollama'yı da
+> global olarak ayarlayabilirsiniz: ortam değişkeni `OLLAMA_CONTEXT_LENGTH=8192`
+> (Windows'ta `setx OLLAMA_CONTEXT_LENGTH 8192` sonra `ollama serve`'ü yeniden
+> başlatın). Bunu değiştirmek zorunda değilsiniz; TileScribe zaten `num_ctx`
+> gönderir.
 
 ---
 

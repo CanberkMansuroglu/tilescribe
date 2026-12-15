@@ -7,6 +7,7 @@ name = "tilescribe"
 version = "0.1.0"
 description = "Sprite sheet / tileset / animasyon görsellerini otomatik dilimleyen, sınıflandıran ve isimlendiren CLI aracı."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
     "Pillow>=10.0.0",

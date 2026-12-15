@@ -691,3 +691,9 @@ python extract_adjacency.py <run> --per-block
 Çıktı şeması (`adjacency.json`) tam olarak
 [`docs/adjacency_schema.md`](docs/adjacency_schema.md)'de dokümante edilmiştir —
 ileride exporter yazacak kişinin/LLM'in tek referansı budur.
+
+---
+
+## Lisans
+
+MIT. Ayrıntı: [`LICENSE`](LICENSE).

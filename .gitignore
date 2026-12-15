@@ -16,6 +16,8 @@ assets/output/*
 # Kaynak asset'ler (telif riski — içerik repoya konmaz, klasör kalır)
 assets/input/*
 !assets/input/.gitkeep
+# Repoyla gelen örnek (PixelRace'in kendi çizimleri): python analyze.py ornek/pixelrace_arabalar.png
+!assets/input/ornek/
 
 # OS / editör
 .DS_Store

@@ -58,7 +58,10 @@ def detect_background_color(pixels: np.ndarray) -> tuple[int, int, int] | None:
     )
     values, counts = np.unique(packed, return_counts=True)
     dominant = values[np.argmax(counts)]
-    dominance = counts.max() / len(packed)
+    # Baskınlık tüm çerçeveye göre ölçülür, yalnız opak piksellere göre değil:
+    # kenarı çoğunlukla şeffaf bir sheet'te kenara değen tek bir sprite'ın rengi
+    # (ör. beyaz panel) arka plan sayılırsa o sprite içerik maskesinden silinir.
+    dominance = counts.max() / int(border_mask.sum())
 
     if dominance < BG_DOMINANCE_RATIO:
         # Kenar çeşitli renklerde → düz arka plan yok

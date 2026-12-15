@@ -1,0 +1,395 @@
+{
+  "input_root": "assets/input/ornek",
+  "output_dir": "assets/output/pixelrace_arabalar_20261215_221106",
+  "processed_at": "2026-12-15T22:11:06.890595+00:00",
+  "summary": {
+    "total_sheets": 1,
+    "total_blocks": 1,
+    "total_tiles": 42,
+    "named_tiles": 42,
+    "empty_tiles": 0,
+    "uncertain_tiles": 0,
+    "phase3_queue_size": 0,
+    "metadata_sheets": 0
+  },
+  "sheets": [
+    {
+      "source_file": "assets/input/ornek/pixelrace_arabalar.png",
+      "relative_source": "pixelrace_arabalar.png",
+      "output_dir": "assets/output/pixelrace_arabalar_20261215_221106",
+      "processed_at": "2026-12-15T22:11:06.883996+00:00",
+      "metadata_used": false,
+      "blocks": [
+        {
+          "block_id": 1,
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "width": 224,
+            "height": 96
+          },
+          "grid": {
+            "tile_width": 32,
+            "tile_height": 16,
+            "padding": 0,
+            "rows": 6,
+            "cols": 7,
+            "confidence": 0.95,
+            "status": "ok"
+          },
+          "sheet_type": "animation",
+          "sheet_type_confidence": 0.95,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arabalar_0.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_0"
+            },
+            {
+              "name": "pixelrace_arabalar_1.png",
+              "row": 0,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_1"
+            },
+            {
+              "name": "pixelrace_arabalar_2.png",
+              "row": 0,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_2"
+            },
+            {
+              "name": "pixelrace_arabalar_3.png",
+              "row": 0,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_3"
+            },
+            {
+              "name": "pixelrace_arabalar_4.png",
+              "row": 0,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_4"
+            },
+            {
+              "name": "pixelrace_arabalar_5.png",
+              "row": 0,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_5"
+            },
+            {
+              "name": "pixelrace_arabalar_6.png",
+              "row": 0,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_6"
+            },
+            {
+              "name": "pixelrace_arabalar_7.png",
+              "row": 1,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_7"
+            },
+            {
+              "name": "pixelrace_arabalar_8.png",
+              "row": 1,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_8"
+            },
+            {
+              "name": "pixelrace_arabalar_9.png",
+              "row": 1,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_9"
+            },
+            {
+              "name": "pixelrace_arabalar_10.png",
+              "row": 1,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_10"
+            },
+            {
+              "name": "pixelrace_arabalar_11.png",
+              "row": 1,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_11"
+            },
+            {
+              "name": "pixelrace_arabalar_12.png",
+              "row": 1,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_12"
+            },
+            {
+              "name": "pixelrace_arabalar_13.png",
+              "row": 1,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_13"
+            },
+            {
+              "name": "pixelrace_arabalar_14.png",
+              "row": 2,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_14"
+            },
+            {
+              "name": "pixelrace_arabalar_15.png",
+              "row": 2,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_15"
+            },
+            {
+              "name": "pixelrace_arabalar_16.png",
+              "row": 2,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_16"
+            },
+            {
+              "name": "pixelrace_arabalar_17.png",
+              "row": 2,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_17"
+            },
+            {
+              "name": "pixelrace_arabalar_18.png",
+              "row": 2,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_18"
+            },
+            {
+              "name": "pixelrace_arabalar_19.png",
+              "row": 2,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_19"
+            },
+            {
+              "name": "pixelrace_arabalar_20.png",
+              "row": 2,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_20"
+            },
+            {
+              "name": "pixelrace_arabalar_21.png",
+              "row": 3,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_21"
+            },
+            {
+              "name": "pixelrace_arabalar_22.png",
+              "row": 3,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_22"
+            },
+            {
+              "name": "pixelrace_arabalar_23.png",
+              "row": 3,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_23"
+            },
+            {
+              "name": "pixelrace_arabalar_24.png",
+              "row": 3,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_24"
+            },
+            {
+              "name": "pixelrace_arabalar_25.png",
+              "row": 3,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_25"
+            },
+            {
+              "name": "pixelrace_arabalar_26.png",
+              "row": 3,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_26"
+            },
+            {
+              "name": "pixelrace_arabalar_27.png",
+              "row": 3,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_27"
+            },
+            {
+              "name": "pixelrace_arabalar_28.png",
+              "row": 4,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_28"
+            },
+            {
+              "name": "pixelrace_arabalar_29.png",
+              "row": 4,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_29"
+            },
+            {
+              "name": "pixelrace_arabalar_30.png",
+              "row": 4,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_30"
+            },
+            {
+              "name": "pixelrace_arabalar_31.png",
+              "row": 4,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_31"
+            },
+            {
+              "name": "pixelrace_arabalar_32.png",
+              "row": 4,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_32"
+            },
+            {
+              "name": "pixelrace_arabalar_33.png",
+              "row": 4,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_33"
+            },
+            {
+              "name": "pixelrace_arabalar_34.png",
+              "row": 4,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_34"
+            },
+            {
+              "name": "pixelrace_arabalar_35.png",
+              "row": 5,
+              "col": 0,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_35"
+            },
+            {
+              "name": "pixelrace_arabalar_36.png",
+              "row": 5,
+              "col": 1,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_36"
+            },
+            {
+              "name": "pixelrace_arabalar_37.png",
+              "row": 5,
+              "col": 2,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_37"
+            },
+            {
+              "name": "pixelrace_arabalar_38.png",
+              "row": 5,
+              "col": 3,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_38"
+            },
+            {
+              "name": "pixelrace_arabalar_39.png",
+              "row": 5,
+              "col": 4,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_39"
+            },
+            {
+              "name": "pixelrace_arabalar_40.png",
+              "row": 5,
+              "col": 5,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_40"
+            },
+            {
+              "name": "pixelrace_arabalar_41.png",
+              "row": 5,
+              "col": 6,
+              "confidence": 0.95,
+              "status": "named",
+              "semantic_tag": "frame_41"
+            }
+          ]
+        }
+      ],
+      "uncertain_for_phase3": [],
+      "summary": {
+        "total_blocks": 1,
+        "total_tiles": 42,
+        "named_tiles": 42,
+        "empty_tiles": 0,
+        "uncertain_tiles": 0,
+        "phase3_queue_size": 0,
+        "metadata_used": false
+      }
+    }
+  ]
+}

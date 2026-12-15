@@ -15,6 +15,53 @@ yöntem, sonra pahalı ve belirsiz yöntem" mantığıyla çalışır.
 > adjacency çıkarımı)** kısımlarını içerir. Faz 5+ (Unity import, MCP) için kod
 > içinde hazır hook'lar bırakılmıştır.
 
+
+![Solda bir sprite sheet ve tilescribe'ın bulduğu ızgara, sağda çıkardığı 42 ayrı PNG dosyası](docs/gorseller/once-sonra-arabalar.png)
+
+**Izgara varsa** böler: PixelRace'teki 42 araç sprite'ından kurulmuş sheet → 7×6 @ 32px, 42 dosya.
+
+![Solda farklı boyutlarda dağınık arayüz parçaları, sağda her biri bütün hâlde çıkarılmış 11 dosya](docs/gorseller/once-sonra-arayuz.png)
+
+**Izgara yoksa** bölmez: aynı oyunun farklı boyutlu panel, buton ve araçlarından oluşan dağınık atlas → 11 parça, her biri tek sprite.
+
+<sub>İki görsel de gerçek koşuların çıktısıdır: girdiler `assets/input/ornek/` altında, kırmızı çizgiler ve dosya adları `rapor.json`'dan gelir. Görseli çizen betik: `tools/vitrin.py`.</sub>
+
+## İndir
+
+- **Örnek çıktılar:** [`docs/ornek-cikti/arabalar/`](docs/ornek-cikti/arabalar) (42 PNG) ve [`docs/ornek-cikti/arayuz/`](docs/ornek-cikti/arayuz) (11 PNG). Her birinde okunur bir [`rapor.md`](docs/ornek-cikti/arabalar/rapor.md) ve her tile'ın güven skorunu taşıyan `rapor.json` var.
+- **Araç:** `git clone https://github.com/CanberkMansuroglu/tilescribe.git`
+
+## Dene
+
+Python 3.10+ yeterli; model, GPU ya da internet gerekmez.
+
+```bash
+git clone https://github.com/CanberkMansuroglu/tilescribe.git
+cd tilescribe
+python3 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python analyze.py ornek/pixelrace_arabalar.png --no-resolve
+python analyze.py ornek/pixelrace_arayuz.png --no-resolve
+```
+
+Çıktılar `assets/output/<ad>_<tarih>/` klasörüne düşer: `tiles/` altında PNG'ler, kökte `rapor.md` ve `rapor.json`.
+
+## Kullan
+
+Kendi sheet'ini `assets/input/` altına koy ve adını ver:
+
+```bash
+python analyze.py karakter.png                 # tek dosya
+python analyze.py "Tiny Swords (Update 010)"   # klasördeki bütün görseller
+```
+
+Yanında Aseprite/TexturePacker `.json`'u ya da Unity `.meta`'sı varsa koordinatlar oradan okunur. Yoksa ızgara görselden çıkarılır; kanıt zayıfsa görsel dilimlenmez, tek sprite olarak çıkar. Emin olunamayan bloklar `rapor.md`'de "belirsiz" diye işaretlenir; yerelde [Ollama](https://ollama.com) çalışıyorsa `--no-resolve` olmadan koşunca bir görsel modele sorulur. Ayrıntılar aşağıda.
+
+**Bilinen sınırlar**
+
+- Dağınık bir atlastan çıkan tek sprite'lar, kalıp kütüphanesinde karşılıkları olmadığı için konuma göre adlandırılır (`…_top_right3.png`). Anlamlı ad için Faz 3'teki görsel model kullanılır.
+- Tuval, farklı nesneleri ayıran boşluğun tam ortasından eşit hücrelere bölünebiliyorsa (ör. 260 px yüksekliğinde bir resimde 130. piksel boşluğa denk geliyorsa), bu nesneler bir frame ızgarası sanılıp tek blokta toplanabilir.
+
 ---
 
 ## Temel felsefe

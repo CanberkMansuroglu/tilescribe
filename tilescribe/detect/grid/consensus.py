@@ -45,15 +45,21 @@ class GridConsensus:
 def _fits_tile(w: int, h: int, tile_size: int) -> tuple[bool, int, int]:
     """Ada (w,h) tile_size'ın tam katına tolerans içinde oturuyor mu?
 
+    Tolerans tek yönlüdür: connected-component kırpması adayı yalnızca
+    küçültür (192 → 190/191), büyütmez. Katın *üstündeki* boyut (ör. 207 =
+    17*12 + 3) kanıt sayılmaz; iki yönlü ±tol küçük T'lerde (12px'te ±3 →
+    12 kalıntının 7'si) neredeyse her ada boyutunu "uyuyor" gösteriyor ve
+    dağınık atlaslarda sahte kesin konsensüs üretiyordu.
+
     Returns:
-        (uyuyor_mu, cols, rows) — cols/rows en yakın tam bölünme.
+        (uyuyor_mu, cols, rows) — adayı kapsayan en küçük tam bölünme.
     """
     tol = max(3, tile_size // 8)
-    cols = round(w / tile_size)
-    rows = round(h / tile_size)
+    cols = -(-w // tile_size)
+    rows = -(-h // tile_size)
     if cols < 1 or rows < 1:
         return False, 0, 0
-    if abs(cols * tile_size - w) > tol or abs(rows * tile_size - h) > tol:
+    if cols * tile_size - w > tol or rows * tile_size - h > tol:
         return False, 0, 0
     return True, cols, rows
 

@@ -1,0 +1,1024 @@
+{
+  "input_root": "assets/input/ornek",
+  "output_dir": "assets/output/pixelrace_arayuz_20261215_221107",
+  "processed_at": "2026-12-15T22:11:07.477422+00:00",
+  "summary": {
+    "total_sheets": 1,
+    "total_blocks": 11,
+    "total_tiles": 11,
+    "named_tiles": 11,
+    "empty_tiles": 0,
+    "uncertain_tiles": 0,
+    "phase3_queue_size": 0,
+    "metadata_sheets": 0
+  },
+  "sheets": [
+    {
+      "source_file": "assets/input/ornek/pixelrace_arayuz.png",
+      "relative_source": "pixelrace_arayuz.png",
+      "output_dir": "assets/output/pixelrace_arayuz_20261215_221107",
+      "processed_at": "2026-12-15T22:11:07.404518+00:00",
+      "metadata_used": false,
+      "blocks": [
+        {
+          "block_id": 1,
+          "bbox": {
+            "x": 8,
+            "y": 8,
+            "width": 207,
+            "height": 226
+          },
+          "grid": {
+            "tile_width": 207,
+            "tile_height": 226,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_left.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 28,
+                  "cols": 26
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 728,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 2,
+          "bbox": {
+            "x": 232,
+            "y": 10,
+            "width": 96,
+            "height": 108
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 108,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.1674,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "ok"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 11
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 131,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.1674,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "gate",
+            "blocking_name": "reliability_floor"
+          }
+        },
+        {
+          "block_id": 3,
+          "bbox": {
+            "x": 340,
+            "y": 10,
+            "width": 96,
+            "height": 108
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 108,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right2.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 11
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 131,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 4,
+          "bbox": {
+            "x": 452,
+            "y": 20,
+            "width": 26,
+            "height": 13
+          },
+          "grid": {
+            "tile_width": 26,
+            "tile_height": 13,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right3.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.1248,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "ok"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 2,
+                  "cols": 3
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 6,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.1248,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "gate",
+            "blocking_name": "reliability_floor"
+          }
+        },
+        {
+          "block_id": 5,
+          "bbox": {
+            "x": 462,
+            "y": 63,
+            "width": 16,
+            "height": 9
+          },
+          "grid": {
+            "tile_width": 16,
+            "tile_height": 9,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right4.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 1,
+                  "cols": 2
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 2,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 6,
+          "bbox": {
+            "x": 452,
+            "y": 96,
+            "width": 28,
+            "height": 14
+          },
+          "grid": {
+            "tile_width": 28,
+            "tile_height": 14,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right5.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 1,
+                  "cols": 2
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 2,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 7,
+          "bbox": {
+            "x": 232,
+            "y": 132,
+            "width": 96,
+            "height": 108
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 108,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right6.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 11
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 131,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 8,
+          "bbox": {
+            "x": 340,
+            "y": 136,
+            "width": 96,
+            "height": 98
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 98,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_top_right7.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 12
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 144,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 9,
+          "bbox": {
+            "x": 8,
+            "y": 252,
+            "width": 207,
+            "height": 154
+          },
+          "grid": {
+            "tile_width": 207,
+            "tile_height": 154,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_bottom_left.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 19,
+                  "cols": 26
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 494,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 10,
+          "bbox": {
+            "x": 232,
+            "y": 254,
+            "width": 96,
+            "height": 98
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 98,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_bottom_right.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 12
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 144,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        },
+        {
+          "block_id": 11,
+          "bbox": {
+            "x": 340,
+            "y": 254,
+            "width": 96,
+            "height": 98
+          },
+          "grid": {
+            "tile_width": 96,
+            "tile_height": 98,
+            "padding": 0,
+            "rows": 1,
+            "cols": 1,
+            "confidence": 0.9,
+            "status": "ok"
+          },
+          "sheet_type": "tek_sprite",
+          "sheet_type_confidence": 0.9,
+          "pattern": null,
+          "tiles": [
+            {
+              "name": "pixelrace_arayuz_bottom_right2.png",
+              "row": 0,
+              "col": 0,
+              "confidence": 0.9,
+              "status": "named",
+              "semantic_tag": "single_sprite"
+            }
+          ],
+          "grid_evidences": {
+            "allowed": false,
+            "confidence": 0.0,
+            "evidences": [
+              {
+                "stage": "cross_check",
+                "name": "grid_status_ok",
+                "score": 0.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "status": "belirsiz_grid"
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "grid_size_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "rows": 12,
+                  "cols": 12
+                }
+              },
+              {
+                "stage": "cross_check",
+                "name": "occupied_cells_min",
+                "score": 1.0,
+                "veto": true,
+                "veto_threshold": 0.5,
+                "detail": {
+                  "occupied": 144,
+                  "min": 2
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "grid_reliability",
+                "score": 0.0,
+                "detail": {
+                  "source": "gutter+energy"
+                }
+              },
+              {
+                "stage": "channel",
+                "name": "consensus_channel",
+                "score": 0.0,
+                "detail": {
+                  "used": false,
+                  "tile_size": 0,
+                  "status": "yok"
+                }
+              }
+            ],
+            "blocking_stage": "cross_check",
+            "blocking_name": "grid_status_ok"
+          }
+        }
+      ],
+      "uncertain_for_phase3": [],
+      "summary": {
+        "total_blocks": 11,
+        "total_tiles": 11,
+        "named_tiles": 11,
+        "empty_tiles": 0,
+        "uncertain_tiles": 0,
+        "phase3_queue_size": 0,
+        "metadata_used": false
+      },
+      "grid_consensus": {
+        "tile_size": 0,
+        "fit_ratio": 0.0,
+        "fit_count": 0,
+        "total_islands": 8,
+        "decisive": false,
+        "pattern_confirmed": false,
+        "status": "yok"
+      }
+    }
+  ]
+}
